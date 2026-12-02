@@ -5,3 +5,4 @@ coverage.out
 .schemathesis/
 /cmd/api/api
 /cmd/mcp/mcp
+node_modules/
