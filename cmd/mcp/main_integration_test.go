@@ -114,6 +114,7 @@ func assertSeededReads(t *testing.T, session *sdk.ClientSession) {
 		t.Fatalf("get_checkout_session: err=%v res=%+v", err, res)
 	}
 	got, ok := res.StructuredContent.(map[string]any)
+	got = plainJSON(got) // numbers as float64 (go-sdk 1.9)
 	if !ok {
 		t.Fatalf("structuredContent = %T, want the documented session object", res.StructuredContent)
 	}
