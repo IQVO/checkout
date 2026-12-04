@@ -312,6 +312,7 @@ paths:
     post:
       tags: [Shoppers]
       operationId: registerShopper
+      x-no-event-reason: "Writes the shopper read model only; the context publishes order events, not shopper lifecycle events."
       summary: Register a synthetic shopper
       description: >-
         RegisterShopper. The email is unique, compared case-insensitively;
@@ -373,6 +374,7 @@ paths:
     post:
       tags: [Shoppers]
       operationId: addSavedAddress
+      x-no-event-reason: "Edits the shopper's saved addresses only; no domain event is published for profile data."
       summary: Save an address on a shopper
       description: >-
         AddSavedAddress. The addressId derives from the Idempotency-Key, so a
@@ -446,6 +448,7 @@ paths:
     put:
       tags: [Operations]
       operationId: putNotificationPolicy
+      x-no-event-reason: "Stores the shopper's notice preference only; the decision is published later as ShopperNoticeDecided when an order notice is decided."
       summary: Publish the next version of the notification policy (whole document)
       description: >-
         Whole-document PUT (ADR 0017): the body carries one row per family.
