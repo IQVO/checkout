@@ -1,0 +1,200 @@
+[
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read a checkout session by id: its state (OPEN, AUTHORIZING, DECLINED, PLACING, REQUOTE_REQUIRED, COMPLETED, EXPIRED or FAILED), the cart and shopper references, the numbered lines and shipment groups (groupNo, offerId, tier, lineNos and the amountMinor allocated to the group), the binding total and currency, when the price quote expires, the payment authorization id, the placed order id, the re-quoted offers of a REQUOTE_REQUIRED session and the failure code of a FAILED one. PLACING means the place-order outcome is unknown. Read-only; an unknown or malformed session id fails with not-found.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": {
+          "description": "the checkout session id, e.g. sess-3f9c1a2b4d5e",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "type": "object"
+    },
+    "name": "get_checkout_session",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "authorizationId": {
+          "type": "string"
+        },
+        "cartId": {
+          "type": "string"
+        },
+        "cartVersion": {
+          "type": "integer"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "failureCode": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "amountMinor": {
+                "type": "integer"
+              },
+              "capacityBand": {
+                "type": "string"
+              },
+              "consolidationEligible": {
+                "type": [
+                  "null",
+                  "boolean"
+                ]
+              },
+              "groupNo": {
+                "type": "integer"
+              },
+              "lineNos": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "offerId": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "groupNo",
+              "offerId",
+              "tier",
+              "lineNos",
+              "amountMinor"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogItemId": {
+                "type": "string"
+              },
+              "lineNo": {
+                "type": "integer"
+              },
+              "quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "lineNo",
+              "catalogItemId",
+              "quantity"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "priceQuoteId": {
+          "type": "string"
+        },
+        "quoteExpiresAt": {
+          "type": "string"
+        },
+        "requotedOffers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "deliverByEarliest": {
+                "type": "string"
+              },
+              "deliverByLatest": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "groupNo": {
+                "type": "integer"
+              },
+              "offerId": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "offerId",
+              "groupNo",
+              "tier",
+              "deliverByEarliest",
+              "deliverByLatest",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "shipToAddressId": {
+          "type": "string"
+        },
+        "shopperId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "totalMinor": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sessionId",
+        "state",
+        "cartId",
+        "cartVersion",
+        "shopperId",
+        "shipToAddressId",
+        "lines",
+        "groups",
+        "priceQuoteId",
+        "currency",
+        "totalMinor",
+        "quoteExpiresAt",
+        "version"
+      ],
+      "type": "object"
+    }
+  }
+]

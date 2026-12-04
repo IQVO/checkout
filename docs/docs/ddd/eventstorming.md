@@ -93,7 +93,7 @@ flowchart TB
     E1["CheckoutCompleted"]:::event
     P1["shopping-cart<br/>CloseOnCheckoutCompleted"]:::policy
     P2["customer-payments<br/>BindOrderOnCheckoutCompleted"]:::policy
-    P3["ResolveStuckAuthorizations<br/>AUTHORIZING over 2 min,<br/>same key"]:::policy
+    P3["ResolveStuckAuthorizations<br/>AUTHORIZING 2 min or more,<br/>same key"]:::policy
 
     S --> C1
     C1 --> G1
@@ -124,7 +124,7 @@ Source: `internal/domain/checkoutsession/transitions.go` and `terminals.go`
 consumers named on [Integration](/docs/ecosystem/integration).
 
 `ResolveStuckAuthorizations` settles an unknown authorize outcome: a session
-in `AUTHORIZING` for more than 2 minutes re-calls `AuthorizePayment` with the
+in `AUTHORIZING` for 2 minutes or more re-calls `AuthorizePayment` with the
 same key `<sessionId>:auth:<attempt>`, which is idempotent and yields the
 true outcome; `customer-payments`' 24 h void stays the backstop.
 
@@ -165,7 +165,16 @@ Source: `internal/domain/checkoutsession/transitions.go` (`RecordDecline`,
 `Confirm` from `DECLINED`), `internal/adapters/outbound/customerpayments/gateway.go`
 (what counts as a decline).
 
-A decline voids nothing: no authorization exists. The session stays open for
+A decline from `customer-payments` (`RecordDecline`, the path in the diagram) voids
+nothing: no authorization exists. A session also goes to `DECLINED` through
+`RecordAuthorization` when the authorized amount or currency is not the quote's
+(reason `authorization-mismatch`, ADR 0002 A4). That authorization does exist, so the
+session is saved `DECLINED` with `voidOwed` set to it
+(`internal/domain/checkoutsession/transitions.go`), `CheckoutDeclined` is raised,
+`ConfirmSession` alerts and voids it at once (`settleVoid` in
+`internal/application/usecases/confirm_session.go`) and answers `409
+authorization-mismatch`; `RetryOwedVoids` retries a failed void and a new confirm
+is refused with `void-pending` until the void has succeeded. The session stays open for
 as long as the price quote is valid; `DECLINED → EXPIRED` is a
 transition (`ExpireSession`). Each `DECLINED → AUTHORIZING` increments the
 session's attempt counter (it starts at 0), so a retry with another token is a new attempt
@@ -323,7 +332,7 @@ bounded-context view is on the
 | H1 | Where does `DECLINED` go when the quote expires? | Settled: `DECLINED` is not closed. `ExpireSession` accepts `OPEN` and `DECLINED` (policy `ExpireOnQuoteExpiry`); `ErrSessionClosed` covers `COMPLETED`, `EXPIRED`, `FAILED` and `REQUOTE_REQUIRED` only. | `internal/domain/checkoutsession/terminals.go`, `session.go` |
 | H2 | What key does a second authorize use? | Settled: `<sessionId>:auth:<attempt>`. The counter starts at 0 and grows by one on each `DECLINED → AUTHORIZING`, so a retry with another token is a new attempt while a stuck call replays the same key. | `transitions.go` (`Confirm`), `usecases/confirm_session.go` |
 | H3 | What if an offer is no longer quotable? | Settled at open only: `ErrOfferNotQuotable` (`422 offer-not-quotable`), no state change. There is no second check at confirm; a late expiry surfaces as a definitive `409` from customer-ordering and ends in `REQUOTE_REQUIRED`. | `open.go` (`checkOffers`), `customerordering/gateway.go` |
-| H4 | What ends `AUTHORIZING` when the outcome is unknown? | Settled: `ResolveStuckAuthorizations` re-calls `AuthorizePayment` with the same key for a session in `AUTHORIZING` for more than 2 minutes. | `usecases/policies.go`, `transitions.go` (`StuckAuthorizationAfter`) |
+| H4 | What ends `AUTHORIZING` when the outcome is unknown? | Settled: `ResolveStuckAuthorizations` re-calls `AuthorizePayment` with the same key for a session in `AUTHORIZING` for 2 minutes or more. | `usecases/policies.go`, `transitions.go` (`StuckAuthorizationAfter`) |
 | H5 | What does a failed void do? | Settled: the owed void is stored with the decision (a definitive `409`, `400`, `422` or `ErrAuthorizationMismatch`) and `RetryOwedVoids` retries every minute. `Void` is idempotent. | `usecases/settle.go`, `policies.go` |
 | H6 | The resolver and the 24 h void race. | Settled: an ordered timeline: alert at 20 h, `ResolveInDoubtPlacements` gives up and voids at 22 h. The customer-payments backstop at 24 h is that service's own policy; a race between the two voids is harmless. | `usecases/resolve_in_doubt.go` |
 | H7 | Silent outcomes. | Settled: two analytics-only events, `CheckoutSessionExpired` and `CheckoutPlacementInDoubt`. `Confirm` and `RecordAuthorization` stay eventless; `CheckoutCompleted` covers the outcome. | `events.go` |

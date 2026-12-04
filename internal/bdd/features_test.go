@@ -31,18 +31,24 @@ func TestFeatures(t *testing.T) {
 
 // world is the state of one scenario.
 type world struct {
-	store    *memory.Store
-	clock    *memory.Clock
-	carts    *memory.Carts
-	offers   *memory.Offers
-	quoter   *memory.Quoter
-	payments *memory.Payments
-	placer   *memory.Placer
-	alerts   *memory.Alerts
-	deps     usecases.Deps
-	srv      *httptest.Server
+	store     *memory.Store
+	clock     *memory.Clock
+	carts     *memory.Carts
+	offers    *memory.Offers
+	quoter    *memory.Quoter
+	payments  *memory.Payments
+	placer    *memory.Placer
+	alerts    *memory.Alerts
+	deps      usecases.Deps
+	srv       *httptest.Server
+	readiness *httpadapter.Readiness
+	// spy and tweak sit between the use cases and payments / pricing: they
+	// record what customer-payments was asked and let a scenario skew a quote.
+	spy   *spyPayments
+	tweak *tweakQuoter
 
-	keys int
+	keys    int
+	lastKey string
 
 	status int
 	body   string
@@ -56,8 +62,10 @@ func newWorld() *world {
 		store: s, clock: clock, carts: memory.NewCarts(), offers: memory.NewOffers(), quoter: memory.NewQuoter(clock),
 		payments: &memory.Payments{}, placer: &memory.Placer{}, alerts: &memory.Alerts{},
 	}
+	w.spy = &spyPayments{inner: w.payments}
+	w.tweak = &tweakQuoter{inner: w.quoter}
 	w.deps = usecases.Deps{
-		Sessions: s.Sessions(), Carts: w.carts, Offers: w.offers, Quoter: w.quoter, Payments: w.payments, Placer: w.placer,
+		Sessions: s.Sessions(), Carts: w.carts, Offers: w.offers, Quoter: w.tweak, Payments: w.spy, Placer: w.placer,
 		Outbox: s.Outbox(), UoW: s.UnitOfWork(), Clock: clock, IDs: &memory.SequentialIDs{}, Alerter: w.alerts,
 	}
 	return w
@@ -67,9 +75,10 @@ func newWorld() *world {
 func (w *world) api() *httptest.Server {
 	if w.srv == nil {
 		d := w.deps
+		w.readiness = httpadapter.NewReadiness(0, 0)
 		w.srv = httptest.NewServer(httpadapter.NewRouter(&httpadapter.Server{
 			OpenSession: usecases.OpenSession{Deps: d}, ConfirmSession: usecases.ConfirmSession{Deps: d}, GetSession: usecases.GetSession{Deps: d},
-			IdempotencyStore: w.store.Idempotency(), Clock: d.Clock,
+			IdempotencyStore: w.store.Idempotency(), Clock: d.Clock, Readiness: w.readiness,
 		}, nil, ""))
 	}
 	return w.srv
@@ -96,4 +105,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	registerPolicies(sc, w)
 	registerAssertions(sc, w)
 	registerWorldAssertions(sc, w)
+	registerWave2(sc, w)
+	registerRuleSteps(sc, w)
+	registerConsolidated(sc, w)
 }
