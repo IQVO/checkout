@@ -277,7 +277,9 @@ from the MCP tool `get_checkout_session`): send
 `{"skill":"checkout_session_status","arguments":{"sessionId":"sess-..."}}` as
 a data part. Rejections come back in-band as RFC 7807-style problems
 (404/400/500), never as JSON-RPC errors. Opening and confirming a session stay
-on REST (they move money). No auth (fleet decision of 2026-09-11).
+on REST (they move money). No auth (fleet decision of 2026-09-11). Both agent
+surfaces declare an AS-1 authority level (ADR 0012): the MCP tool carries
+`_meta` `com.warehouse/authority: L1`, the skill the tag `authority:L1`.
 
 - Layout: `cmd/a2a/` (composition root), `internal/adapters/inbound/a2a/` (server, skills, mapping).
 - Endpoints: JSON-RPC at `/` and `/a2a`, card at `/.well-known/agent-card.json`, `/healthz`.
@@ -328,11 +330,13 @@ publish) run only on pushes to `main`, after every other job is green.
 
 ## Architecture Decision Records
 
-[`docs/adr/`](docs/adr/index.md) — 9 ADRs (0001 bounded context, 0002 assumptions,
+[`docs/adr/`](docs/adr/index.md) — 12 ADRs (0001 bounded context, 0002 assumptions,
 0003 synchronous contracts and the anti-corruption layer, 0004 CloudEvents
 envelope and type catalogue, 0005 MCP server, 0006 fleet observability
 standard, 0007 A2A inbound adapter, 0008 requoted delivery dates in the
-destination's time zone, 0009 fleet REST API guideline).
+destination's time zone, 0009 fleet REST API guideline, 0010 consolidated tier
+and capacity band, 0011 problem-type replay classes, 0012 agent authority
+levels).
 
 ## License
 
