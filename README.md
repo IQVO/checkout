@@ -110,7 +110,7 @@ Real PostgreSQL and Kafka only (`DATABASE_URL`, `KAFKA_BROKERS` and the five
 sibling base URLs are mandatory; a boot error names the missing variable).
 Migrations run automatically at boot (bounded retry via `internal/bootretry`).
 There is no compose file in this repo — point `DATABASE_URL` and
-`KAFKA_BROKERS` at any Postgres/Kafka (the fleet's `warehouse-infra` kind
+`KAFKA_BROKERS` at any Postgres/Kafka (the fleet's `warehouse-infra` k3s
 cluster or the integration tests' testcontainers both work).
 
 ```sh
