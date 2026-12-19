@@ -1,7 +1,9 @@
 Feature: The place-order step and the semantic lock
   PLACING is the lock: while the outcome is unknown there is no void and no
   new attempt. A definitive 409 voids and asks for a requote; a 422 is a
-  contract bug: void, FAILED, alert.
+  contract bug: void, FAILED, alert. A definitive 409 whose requoted offer
+  breaks customer-ordering's contract is an upstream failure, not shopper
+  input (ADR 0013): FAILED, void, alert and a final 502.
 
   Background:
     Given a checkout-ready cart with 2 lines in 2 groups
@@ -63,3 +65,41 @@ Feature: The place-order step and the semantic lock
     When customer-payments can void again
     And RetryOwedVoids runs
     Then the authorization "auth-sess-1:auth:0" was voided with key "sess-1:void"
+
+  Scenario Outline: A definitive 409 with a malformed requoted offer fails the placement and answers 502
+    Given customer-ordering answers a definitive 409 requoting offer "offer-9" <defect>
+    When I confirm the session with token "tok_1"
+    Then the API answers 502
+    And the problem type is "upstream-invalid-answer"
+    And the authorization "auth-sess-1:auth:0" was voided with key "sess-1:void"
+    And alert "upstream-invalid-requote" was raised
+    And the events published are "CheckoutOpened, CheckoutFailed"
+    And the CheckoutFailed event carries the code "upstream-invalid-requote"
+    When I read the session
+    Then the response field "state" is FAILED
+    And the response field "failureCode" is upstream-invalid-requote
+
+    Examples:
+      | defect               |
+      | without expiresAt    |
+      | with an unknown tier |
+
+  Scenario: The 502 of a malformed requote is not stored; a retry with the same key answers session-closed
+    Given customer-ordering answers a definitive 409 requoting offer "offer-9" without expiresAt
+    When I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
+    Then the API answers 502
+    And the problem type is "upstream-invalid-answer"
+    When I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
+    Then the API answers 409
+    And the problem type is "session-closed"
+    And the answer is not a replay
+    When I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
+    Then the API answers 409
+    And the problem type is "session-closed"
+    And the answer is a replay
+    And customer-ordering received 1 call with key "sess-1"
+    And 1 void was attempted
+    And the events published are "CheckoutOpened, CheckoutFailed"
+    When I read the session
+    Then the response field "state" is FAILED
+    And the response field "failureCode" is upstream-invalid-requote

@@ -1,6 +1,7 @@
 package checkoutsession
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/IQVO/checkout/internal/domain/shared"
@@ -27,14 +28,18 @@ func (s *CheckoutSession) RecordPlaced(orderID string, now time.Time) error {
 
 // RecordRequoteRequired is command RecordRequoteRequired: PLACING becomes
 // REQUOTE_REQUIRED carrying the re-quoted offers. The decision to void the
-// authorization is recorded in the same change (voidOwed, decision H5).
+// authorization is recorded in the same change (voidOwed, decision H5). An
+// offer that breaks the network's contract (no offer id, group, known tier,
+// expiresAt or dates) is refused with ErrContractViolation (which also
+// matches shared.ErrValidation) and leaves the session unchanged: the
+// offers come from customer-ordering, not from the shopper (ADR 0013).
 func (s *CheckoutSession) RecordRequoteRequired(offers []RequotedOffer, now time.Time) error {
 	if err := s.require("RecordRequoteRequired", StatePlacing); err != nil {
 		return err
 	}
 	for _, o := range offers {
 		if err := o.validate(); err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrContractViolation, err)
 		}
 	}
 	at := s.close(StateRequoteRequired, now)

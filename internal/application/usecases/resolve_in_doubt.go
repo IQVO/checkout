@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,7 +24,7 @@ func (u ResolveInDoubtPlacements) Execute(ctx context.Context, limit int) (int, 
 	if err != nil {
 		return 0, err
 	}
-	return sweep(list, func(s *checkoutsession.CheckoutSession) error {
+	return u.sweep(ctx, "resolve-in-doubt-placements", list, func(s *checkoutsession.CheckoutSession) error {
 		return u.resolve(ctx, s)
 	})
 }
@@ -42,7 +43,31 @@ func (u ResolveInDoubtPlacements) resolve(ctx context.Context, s *checkoutsessio
 		return u.giveUp(ctx, s.ID())
 	}
 	_, err := u.settlePlacement(ctx, s.ID(), out, placeErr)
-	return err
+	switch {
+	case err == nil, errors.Is(err, checkoutsession.ErrUpstreamInvalidAnswer):
+		return nil // settled (an invalid requote is FAILED and voided, ADR 0013)
+	case superseded(err), isNotFound(err):
+		return err
+	}
+	return u.unrecorded(ctx, s, err)
+}
+
+// unrecorded handles a definitive answer this side could not record (ADR
+// 0013): the outcome stays unknown, so the session keeps the semantic lock
+// with the in-doubt backoff and, at 22 h, is given up and voided like any
+// other unresolved placement. The cause is returned so the sweep logs and
+// counts it; a give-up that succeeded settles the session (nil).
+func (u ResolveInDoubtPlacements) unrecorded(ctx context.Context, s *checkoutsession.CheckoutSession, cause error) error {
+	if s.GiveUpDue(u.now()) {
+		if err := u.giveUp(ctx, s.ID()); err != nil {
+			return errors.Join(cause, err)
+		}
+		return nil
+	}
+	if _, err := u.mutate(ctx, s.ID(), func(s *checkoutsession.CheckoutSession) error { return s.RecordPlacementInDoubt(u.now()) }); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
 }
 
 // giveUp ends a placement that stayed unresolved for 22 h: FAILED with the

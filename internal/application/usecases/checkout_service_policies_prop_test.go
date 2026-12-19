@@ -63,8 +63,9 @@ func (h *svHarness) wantSwept(t *rapid.T, policy string, n int, err error, wantN
 }
 
 // resolveStuck: every AUTHORIZING session at least 2 min old (oldest first) re-calls
-// AuthorizePayment with the SAME key (H4). A mismatch answer is saved and stops the sweep with
-// ErrAuthorizationMismatch (sweep only skips superseded and not-found sessions).
+// AuthorizePayment with the SAME key (H4). A mismatch answer is saved (DECLINED, void owed) and an
+// invalid requote after it fails the session: both are settled outcomes, so the session counts as
+// handled and the sweep goes on with the next one (ADR 0013; it was O2: the mismatch stopped it).
 func (h *svHarness) resolveStuck(t *rapid.T) { h.doStuck(t, true) }
 
 func (h *svHarness) doStuck(t *rapid.T, reprogram bool) {
@@ -78,16 +79,13 @@ func (h *svHarness) doStuck(t *rapid.T, reprogram bool) {
 		}
 	}
 	n, err := usecases.ResolveStuckAuthorizations{Deps: h.deps}.Execute(h.ctx, limit)
-	wantN, wantErr := 0, error(nil)
 	for _, m := range list {
-		if _, wantErr = h.authorize(m); wantErr != nil {
-			h.cov.hit("stuck:stopped")
-			break
+		if _, outcome := h.authorize(m); errors.Is(outcome, cs.ErrAuthorizationMismatch) {
+			h.cov.hit("stuck:mismatch")
 		}
-		wantN++
 		h.cov.hit("stuck:resolved")
 	}
-	h.wantSwept(t, "stuck", n, err, wantN, wantErr)
+	h.wantSwept(t, "stuck", n, err, len(list), nil)
 }
 
 // resolveInDoubt: every PLACING session that is due (oldest placement first): the 20 h alert once,
@@ -111,7 +109,9 @@ func (h *svHarness) resolveInDoubt(t *rapid.T) {
 			m.alerted = true
 			h.cov.hit("inDoubt:alert")
 		}
-		h.place(m, inDoubtFor >= 22*time.Hour)
+		if errors.Is(h.place(m, inDoubtFor >= 22*time.Hour), cs.ErrUpstreamInvalidAnswer) {
+			h.cov.hit("inDoubt:invalidRequote") // settled: FAILED and voided, counted as handled
+		}
 		h.cov.hit("inDoubt:resolved")
 	}
 	h.wantSwept(t, "inDoubt", n, err, len(list), nil)

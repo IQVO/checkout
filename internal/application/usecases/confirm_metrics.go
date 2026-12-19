@@ -30,8 +30,10 @@ var refusalReasons = []struct {
 const internalErrorReason = "internal-error"
 
 // recordOutcome counts one confirm attempt by the outcome the shopper was
-// answered with. An authorization mismatch is the one error that is also a
-// session outcome (DECLINED with the void owed); it counts as declined.
+// answered with. An authorization mismatch is an error that is also a
+// session outcome (DECLINED with the void owed); it counts as declined. An
+// invalid requote (ErrUpstreamInvalidAnswer) is the other one: the session is
+// FAILED, so it counts as failed with the failure code (ADR 0013).
 func (u ConfirmSession) recordOutcome(ctx context.Context, v views.Session, err error) {
 	outcome, reason := confirmOutcome(v, err)
 	u.metrics().SessionConfirmed(ctx, outcome, reason)
@@ -40,6 +42,9 @@ func (u ConfirmSession) recordOutcome(ctx context.Context, v views.Session, err 
 func confirmOutcome(v views.Session, err error) (outcome, reason string) {
 	if errors.Is(err, checkoutsession.ErrAuthorizationMismatch) {
 		return ports.ConfirmDeclined, "authorization-mismatch"
+	}
+	if errors.Is(err, checkoutsession.ErrUpstreamInvalidAnswer) {
+		return ports.ConfirmFailed, orReason(v.FailureCode, failureInvalidRequote)
 	}
 	if err != nil {
 		return ports.ConfirmRefused, refusalReason(err)

@@ -240,3 +240,34 @@ Feature: The policy rules of the Checkout documentation
     When 30 hours pass
     And PurgeStoredPlacements handles 0 sessions
     Then the stored placement of the session is kept
+
+  # --- ADR 0013: a sweep never stops on one session ----------------------------
+
+  Scenario: The in-doubt resolver fails and voids a placement answered with a malformed requote
+    Given customer-ordering times out
+    And I confirm the session with token "tok_1"
+    When customer-ordering recovers
+    And customer-ordering answers a definitive 409 requoting offer "offer-9" with an unknown tier
+    And 1 minutes pass
+    And ResolveInDoubtPlacements handles 1 session
+    And I read the session
+    Then the response field "state" is FAILED
+    And the response field "failureCode" is upstream-invalid-requote
+    And the authorization "auth-sess-1:auth:0" was voided with key "sess-1:void"
+    And alert "upstream-invalid-requote" was raised
+    And the events published are "CheckoutOpened, CheckoutPlacementInDoubt, CheckoutFailed"
+    And the CheckoutFailed event carries the code "upstream-invalid-requote"
+
+  Scenario: An authorization mismatch does not stop the stuck-authorization sweep
+    Given customer-payments is unreachable for authorizations
+    And I confirm the session with token "tok_1"
+    And I POST "/checkout-sessions" with key "open-2" and body {"cartId":"cart-1","shopperId":"shopper-1","shipToAddressId":"addr-1"}
+    And I POST "/checkout-sessions/sess-2/confirmations" with key "confirm-2" and body {"paymentMethodToken":"tok_1"}
+    When customer-payments recovers
+    And customer-payments authorizes one minor unit too much
+    And 2 minutes pass
+    And ResolveStuckAuthorizations handles 2 sessions
+    And I read the session "sess-1"
+    Then the response field "state" is DECLINED
+    When I read the session "sess-2"
+    Then the response field "state" is COMPLETED
