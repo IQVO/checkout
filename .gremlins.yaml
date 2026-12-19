@@ -27,8 +27,9 @@ unleash:
     # differs. See HARNESS.md's mutation-testing section for the
     # tagless-switch-under-reports pitfall before assuming a low number
     # means missing tests.
-    # Measured 2026-11-15 per package (gremlins v0.6.0, `make mutation`):
-    # checkoutsession 98.40 efficacy / 94.70 mutator coverage (123 killed,
+    # Measured 2026-11-15 per package (gremlins v0.6.0, `make mutation`) and
+    # re-measured 2026-12-19 after the wave-2 model-based tests (unchanged):
+    # checkoutsession 98.50 efficacy / 95.00 mutator coverage (131 killed,
     # 2 lived, 7 not covered), shared 100/100. The 9 residuals are equivalent
     # mutants or `const` duration artefacts listed in MUTATION.md, so the gates
     # sit just below the lowest package (checkoutsession), not at the fleet's 99.
