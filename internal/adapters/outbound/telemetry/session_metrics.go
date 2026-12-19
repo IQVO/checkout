@@ -18,16 +18,22 @@ const meterName = "github.com/IQVO/checkout"
 // the fleet's standard metrics convention): every confirm attempt, by outcome.
 const sessionsConfirmedName = "checkout.sessions.confirmed"
 
+// policyStepFailuresName counts the sessions a scheduled policy could not
+// settle on a pass; the sweep goes on with the next session (ADR 0013).
+const policyStepFailuresName = "checkout.policy.step.failures"
+
 const (
 	outcomeKey = attribute.Key("outcome")
 	reasonKey  = attribute.Key("reason")
+	policyKey  = attribute.Key("policy")
 )
 
 // SessionMetrics implements ports.SessionMetrics against the global
 // MeterProvider. Until Setup installs a real provider the global one is a
 // no-op, so recording is cheap and safe in tests and local runs.
 type SessionMetrics struct {
-	counter metric.Int64Counter
+	counter  metric.Int64Counter
+	failures metric.Int64Counter
 }
 
 var _ ports.SessionMetrics = (*SessionMetrics)(nil)
@@ -48,7 +54,22 @@ func NewSessionMetrics() (*SessionMetrics, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SessionMetrics{counter: counter}, nil
+	failures, err := otel.Meter(meterName).Int64Counter(
+		policyStepFailuresName,
+		metric.WithDescription("Sessions a scheduled policy could not settle on a pass, by policy (resolve-in-doubt-placements, "+
+			"resolve-stuck-authorizations, expire-on-quote-expiry, purge-stored-placements). The sweep goes on with the next "+
+			"session; a steady non-zero rate means a session the policy keeps failing on (read the warning log by sessionId)."),
+		metric.WithUnit("{session}"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &SessionMetrics{counter: counter, failures: failures}, nil
+}
+
+// PolicyStepFailed counts one session a policy could not settle on a pass.
+func (m *SessionMetrics) PolicyStepFailed(ctx context.Context, policy string) {
+	m.failures.Add(ctx, 1, metric.WithAttributes(policyKey.String(policy)))
 }
 
 // SessionConfirmed counts one confirm attempt with its outcome and, when there

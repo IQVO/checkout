@@ -108,4 +108,9 @@ const (
 // Deps.Metrics records nothing.
 type SessionMetrics interface {
 	SessionConfirmed(ctx context.Context, outcome, reason string)
+	// PolicyStepFailed counts one session a scheduled policy could not settle
+	// on a pass (the sweep goes on with the next one, ADR 0013). policy is a
+	// stable slug: resolve-in-doubt-placements, resolve-stuck-authorizations,
+	// expire-on-quote-expiry or purge-stored-placements.
+	PolicyStepFailed(ctx context.Context, policy string)
 }

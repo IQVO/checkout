@@ -123,13 +123,13 @@ integration event; the other six name their consumers as "analytics only"
 | Topic | `retailnetwork.checkout.analytics` |
 | Subject / key | `sessionId` |
 | Dataschema | `urn:retailnetwork:checkout:analytics:CheckoutFailed:v1` |
-| Producing command / use case | `RecordFailure`: a `400` or `422` from the network, a contract bug (code `place-order-rejected`), or the 22 h give-up of an in-doubt placement (code `placement-unresolved`). The authorization is voided and an alert is raised. |
+| Producing command / use case | `RecordFailure`: a `400` or `422` from the network, a contract bug (code `place-order-rejected`), the 22 h give-up of an in-doubt placement (code `placement-unresolved`), or a definitive requote whose offer breaks customer-ordering's contract (code `upstream-invalid-requote`, ADR 0013). The authorization is voided and an alert is raised. |
 | Consumers | analytics only |
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `sessionId` | string | The session that failed. |
-| `code` | string | The failure code stored on the session: `place-order-rejected` or `placement-unresolved`. |
+| `code` | string | The failure code stored on the session: `place-order-rejected`, `placement-unresolved` or `upstream-invalid-requote`. |
 | `at` | timestamp | When the failure was recorded. |
 
 ### CheckoutSessionExpired

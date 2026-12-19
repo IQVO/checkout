@@ -35,7 +35,8 @@ const maxKeyLength = 128
 // and fingerprint replays the stored answer with Idempotency-Replayed: true,
 // the same key with another fingerprint is 409 idempotency-key-reused.
 //
-// A 5xx, a panic, a RETRYABLE refusal and a refusal with no class are never
+// A 5xx that is not FINAL (ADR 0013: only upstream-invalid-answer is), a
+// panic, a RETRYABLE refusal and a refusal with no class are never
 // stored: nothing is claimed beforehand, so skipping the write IS the release,
 // the same key runs the real work again, and another request under it is a new
 // request. Requests that carry the same key are serialised inside the process:
@@ -197,13 +198,16 @@ type capture struct {
 func (c *capture) MarkReplay(class replayClass) { c.class = class }
 
 // storable reports whether the answer is stored under the key: a 2xx, or a
-// refusal that is FINAL or OUTCOME. A 5xx is never stored, and a refusal that
-// is RETRYABLE or has no class is released (nothing is written, so a retry
-// under the key executes).
+// refusal that is FINAL or OUTCOME. A 5xx is stored only when its problem
+// declares FINAL (ADR 0013: the 502 upstream-invalid-answer of a session the
+// command already moved to FAILED); a 5xx without a class (a panic, a raw
+// 500) or with any other class is never stored, and a refusal that is
+// RETRYABLE or has no class is released (nothing is written, so a retry under
+// the key executes).
 func (c *capture) storable() bool {
 	switch status := c.status(); {
 	case status >= http.StatusInternalServerError:
-		return false
+		return c.class == replayFinal
 	case status >= http.StatusOK && status < http.StatusMultipleChoices:
 		return true
 	}

@@ -116,11 +116,12 @@ answered; they have no route of their own and are described as steps below.
 | 2xx with an `orderId` | `RecordPlaced` | `COMPLETED` | 200 | `CheckoutCompleted` |
 | 409 `offer-not-quotable`, `promise-capacity-exhausted` or `book-closed` | `RecordRequoteRequired` (offers formatted in the destination's time zone), void owed | `REQUOTE_REQUIRED` | 200 | `CheckoutRequoteRequired` |
 | 400 or 422 | `RecordFailure` code `place-order-rejected`, void owed, alert `place-order-rejected` | `FAILED` | 200 | `CheckoutFailed` |
+| a definitive 409 whose requoted offer breaks the contract (no `expiresAt`, an unknown tier, no offer id; [ADR 0013](/docs/adr/0013-a-malformed-final-requote-fails-the-placement)) | `RecordRequoteRequired` refuses it (`ErrContractViolation`), then `RecordFailure` code `upstream-invalid-requote` in the same unit of work, void owed, alert `upstream-invalid-requote` | `FAILED` | 502 `upstream-invalid-answer` (FINAL, stored) | `CheckoutFailed` |
 | timeout, transport error, 5xx, a retriable 409, an answer without an `orderId` | `RecordPlacementInDoubt` | `PLACING` | 202 | `CheckoutPlacementInDoubt` (first time only) |
 
 - **Idempotency:** the `Idempotency-Key` middleware replays the stored first
   response when it was a 2xx or a FINAL or OUTCOME refusal (a RETRYABLE refusal
-  and a 5xx release the key, [ADR 0011](/docs/adr/0011-every-problem-type-has-a-replay-class);
+  and a 5xx release the key, except the FINAL 502 `upstream-invalid-answer` of ADR 0013, [ADR 0011](/docs/adr/0011-every-problem-type-has-a-replay-class);
   `authorization-mismatch` is the OUTCOME: the session is saved DECLINED before
   the answer, and a replay authorizes nothing again); downstream keys are deterministic: `<sessionId>:auth:<attempt>`,
   the sessionId for the place-order call and `<sessionId>:void`. A confirm after

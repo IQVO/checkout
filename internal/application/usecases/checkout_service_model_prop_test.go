@@ -57,6 +57,10 @@ const (
 	svInDoubt
 	svRequote
 	svRejected
+	// A definitive requote whose offer breaks customer-ordering's contract (ADR 0013): no
+	// expiresAt, or a tier the checkout does not know.
+	svRequoteNoExpiry
+	svRequoteBadTier
 )
 
 // svPayments is a customer-payments fake answering per session.
@@ -114,6 +118,15 @@ func (p *svPlacer) Place(_ context.Context, id string, body []byte) (exchange.Pl
 			Tier: cs.TierTwoDay, DeliverByEarliest: "2026-10-27", DeliverByLatest: "2026-10-28", ExpiresAt: t0.Add(48 * time.Hour)}}}, nil
 	case svRejected:
 		return exchange.PlaceOutcome{Kind: exchange.OutcomeRejected, Detail: "rejected"}, nil
+	case svRequoteNoExpiry, svRequoteBadTier:
+		offer := cs.RequotedOffer{OfferID: "offer-9", GroupNo: 1, Tier: cs.TierTwoDay, DeliverByEarliest: "2026-10-27",
+			DeliverByLatest: "2026-10-28", ExpiresAt: t0.Add(48 * time.Hour)}
+		if p.answer[id] == svRequoteNoExpiry {
+			offer.ExpiresAt = time.Time{}
+		} else {
+			offer.Tier = "OVERNIGHT_DRONE"
+		}
+		return exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{offer}}, nil
 	}
 	return exchange.PlaceOutcome{Kind: exchange.OutcomePlaced, OrderID: "order-" + id}, nil
 }
@@ -229,8 +242,9 @@ func TestCheckoutServiceModelPropCoverage(t *testing.T) {
 
 var svRequired = []string{
 	"open:ok", "open:sameKey", "open:notReady", "open:notQuotable", "confirm:notFound", "confirm:refused", "confirm:outage",
-	"confirm:declined", "confirm:mismatch", "place:placed", "place:inDoubt", "place:requote", "place:rejected", "void:ok",
-	"void:failed", "stuck:resolved", "stuck:stopped", "inDoubt:alert", "inDoubt:giveUp", "inDoubt:resolved", "expire:swept",
+	"confirm:declined", "confirm:mismatch", "confirm:invalidRequote", "place:placed", "place:inDoubt", "place:requote",
+	"place:rejected", "place:invalidRequote", "void:ok", "void:failed", "stuck:resolved", "stuck:mismatch",
+	"inDoubt:alert", "inDoubt:giveUp", "inDoubt:resolved", "inDoubt:invalidRequote", "expire:swept",
 	"voids:retried", "purge:swept", "get:notFound", "event:CheckoutOpened", "event:CheckoutDeclined",
 	"event:CheckoutPlacementInDoubt", "event:CheckoutCompleted", "event:CheckoutRequoteRequired", "event:CheckoutFailed",
 	"event:CheckoutSessionExpired",
@@ -351,7 +365,8 @@ func (h *svHarness) program(t *rapid.T) {
 func (h *svHarness) programFor(t *rapid.T, id string) {
 	h.payments.answer[id] = rapid.SampledFrom([]svAuth{svAuthOK, svAuthOK, svAuthOK, svAuthDecline, svAuthOutage, svAuthMismatch}).Draw(t, "auth")
 	h.payments.reason[id] = rapid.SampledFrom([]string{"", "insufficient-funds"}).Draw(t, "reason")
-	h.placer.answer[id] = rapid.SampledFrom([]svPlace{svPlaced, svPlaced, svInDoubt, svInDoubt, svRequote, svRejected}).Draw(t, "place")
+	h.placer.answer[id] = rapid.SampledFrom([]svPlace{svPlaced, svPlaced, svInDoubt, svInDoubt, svRequote, svRejected,
+		svRequoteNoExpiry, svRequoteBadTier}).Draw(t, "place")
 }
 
 func (h *svHarness) get(t *rapid.T) {

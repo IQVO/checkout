@@ -25,6 +25,12 @@ func (m *recordingMetrics) SessionConfirmed(_ context.Context, outcome, reason s
 	m.calls = append(m.calls, outcome+"/"+reason)
 }
 
+func (m *recordingMetrics) PolicyStepFailed(_ context.Context, policy string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls = append(m.calls, "policy-failed/"+policy)
+}
+
 func (e *env) metered() *recordingMetrics {
 	m := &recordingMetrics{}
 	e.deps.Metrics = m

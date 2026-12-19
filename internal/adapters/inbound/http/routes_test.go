@@ -128,3 +128,30 @@ func TestConfirmClosedAndMismatch(t *testing.T) {
 	e2.payments.Script = []memory.AuthStep{{Mutate: func(a *exchange.Authorization) { a.TotalMinor++ }}}
 	e2.wantProblem(e2.post("/checkout-sessions/sess-1/confirmations", confirmBody), http.StatusConflict, "authorization-mismatch")
 }
+
+// ADR 0013: a definitive requote whose offer breaks customer-ordering's contract answers a FINAL
+// 502 upstream-invalid-answer; the guard stores it, so a retry under the key replays it byte for
+// byte and places nothing again; the session reads FAILED.
+func TestConfirmMalformedRequoteAnswers502StoredAsFinal(t *testing.T) {
+	e := newEnv(t)
+	e.open()
+	e.placer.Script = []memory.PlaceStep{{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{{
+		OfferID: "offer-9", GroupNo: 1, Tier: cs.TierSameDay, DeliverByEarliest: "2026-10-26", DeliverByLatest: "2026-10-27"}}}}}
+	first := e.do(http.MethodPost, "/checkout-sessions/sess-1/confirmations", "c-502", confirmBody)
+	e.wantProblem(first, http.StatusBadGateway, "upstream-invalid-answer")
+	if first.Header.Get("Idempotency-Replayed") != "" {
+		t.Fatalf("the first answer is marked replayed")
+	}
+	again := e.do(http.MethodPost, "/checkout-sessions/sess-1/confirmations", "c-502", confirmBody)
+	if again.Status != http.StatusBadGateway || again.Body != first.Body || again.Header.Get("Idempotency-Replayed") != "true" {
+		t.Fatalf("retry = %d replayed=%q %s, want the stored 502", again.Status, again.Header.Get("Idempotency-Replayed"), again.Body)
+	}
+	if len(e.placer.Calls) != 1 {
+		t.Fatalf("%d place-order calls, want 1", len(e.placer.Calls))
+	}
+	m := e.get("/checkout-sessions/sess-1").json(t)
+	if m["state"] != "FAILED" || m["failureCode"] != "upstream-invalid-requote" {
+		t.Fatalf("session %v", m)
+	}
+	e.wantProblem(e.post("/checkout-sessions/sess-1/confirmations", confirmBody), http.StatusConflict, "session-closed")
+}

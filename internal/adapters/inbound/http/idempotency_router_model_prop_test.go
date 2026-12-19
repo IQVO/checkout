@@ -18,6 +18,7 @@ import (
 	"github.com/IQVO/checkout/internal/adapters/kafka/cloudevents"
 	"github.com/IQVO/checkout/internal/adapters/outbound/kafka"
 	"github.com/IQVO/checkout/internal/adapters/outbound/memory"
+	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/idempotency"
 	"github.com/IQVO/checkout/internal/application/ports"
 	"github.com/IQVO/checkout/internal/application/usecases"
@@ -98,7 +99,7 @@ func TestIdempotencyKeyRouterModelPropCoverage(t *testing.T) {
 	t.Logf("outcomes %v", cov.outcomes)
 	cov.require(t, nil, "fresh:stored2xx", "fresh:storedProblem", "fresh:released", "retry:replayed", "retry:rerun",
 		"retry:expired", "reuse:conflict", "reuse:free", "nokey:required", "event:CheckoutOpened", "event:CheckoutCompleted",
-		"event:CheckoutPlacementInDoubt", "confirm:202", "fresh:5xx")
+		"event:CheckoutPlacementInDoubt", "event:CheckoutFailed", "confirm:202", "fresh:5xx", "fresh:storedFinal5xx")
 }
 
 func runRouterModel(t *rapid.T, cov *modelCoverage) {
@@ -152,19 +153,25 @@ func (h *ckHarness) fresh(r ckRequest) *httptest.ResponseRecorder {
 	if rec.Code >= 500 {
 		h.cov.hit("fresh:5xx")
 	}
-	class := h.classes[ckSlug(rec)]
-	wantStored := ok || rec.Code < 500 && (class == "FINAL" || class == "OUTCOME")
+	slug := ckSlug(rec)
+	class := h.classes[slug]
+	// A FINAL problem is stored whatever its status (ADR 0013: the one FINAL 5xx is the 502
+	// upstream-invalid-answer of a session the confirm already failed); OUTCOME only below 500.
+	wantStored := ok || class == "FINAL" || rec.Code < 500 && class == "OUTCOME"
 	switch {
 	case h.held(r.key) != wantStored:
 		h.t.Fatalf("POST %s -> %d %s (class %q): key held = %v, want %v", r.path, rec.Code, rec.Body.String(), class, !wantStored, wantStored)
 	case wantStored:
 		h.stored[r.key] = ckStored{req: r, status: rec.Code, body: rec.Body.String(), at: h.clock.Now()}
 		h.cov.hit(map[bool]string{true: "fresh:stored2xx", false: "fresh:storedProblem"}[ok])
+		if rec.Code >= 500 {
+			h.cov.hit("fresh:storedFinal5xx")
+		}
 	default:
 		delete(h.stored, r.key)
 		h.cov.hit("fresh:released")
 	}
-	if !ok {
+	if !ok && slug != ckInvalidAnswer {
 		if after := h.store.Counts(); after != before {
 			h.t.Fatalf("POST %s -> %d changed the store: %+v -> %+v", r.path, rec.Code, before, after)
 		}
@@ -197,6 +204,8 @@ func (h *ckHarness) checkEvents(r ckRequest, ok bool, rec *httptest.ResponseReco
 		want = []string{"CheckoutCompleted " + a.SessionID}
 	case ok && a.State == "PLACING":
 		want = []string{"CheckoutPlacementInDoubt " + a.SessionID}
+	case ckSlug(rec) == ckInvalidAnswer: // the session failed before the 502 (ADR 0013)
+		want = []string{"CheckoutFailed " + strings.TrimSuffix(strings.TrimPrefix(r.path, "/checkout-sessions/"), "/confirmations")}
 	}
 	msgs, err := (&kafka.Encoder{NewID: func() string { return "ce-1" }}).Encode(fresh...)
 	if err != nil {
@@ -256,17 +265,25 @@ func (h *ckHarness) confirm(t *rapid.T) {
 	}
 }
 
+// ckInvalidAnswer is the slug of the FINAL 502 of a malformed final requote (ADR 0013).
+const ckInvalidAnswer = "upstream-invalid-answer"
+
 // program makes the next authorizations or placements unknown (202 answers), shopping-cart
-// unreachable (a 5xx, never stored), or clears that.
+// unreachable (a 5xx, never stored), the next placement a definitive requote whose offer has no
+// expiresAt (the FINAL 502 upstream-invalid-answer, stored), or clears that.
 func (h *ckHarness) program(t *rapid.T) {
-	h.payments.AuthErr, h.placer.Fail, h.carts.Err = nil, nil, nil
-	switch rapid.IntRange(0, 3).Draw(t, "outage") {
+	h.payments.AuthErr, h.placer.Fail, h.carts.Err, h.placer.Script = nil, nil, nil, nil
+	switch rapid.IntRange(0, 4).Draw(t, "outage") {
 	case 0:
 		h.payments.AuthErr = ports.ErrPaymentsUnavailable
 	case 1:
 		h.placer.Fail = ports.ErrOrderingUnavailable
 	case 2:
 		h.carts.Err = ports.ErrShoppingCartUnavailable
+	case 3:
+		h.placer.Script = []memory.PlaceStep{{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{{
+			OfferID: "offer-9", GroupNo: 1, Tier: cs.TierTwoDay, DeliverByEarliest: "2026-10-27", DeliverByLatest: "2026-10-28",
+		}}}}}
 	}
 }
 

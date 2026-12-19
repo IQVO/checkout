@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/IQVO/checkout/internal/application/exchange"
@@ -11,10 +12,13 @@ import (
 )
 
 // failurePlaceRejected is the failure code of a 400/422 from the place-order
-// step; failureUnresolved the one of the 22 h give-up (decision H6).
+// step; failureUnresolved the one of the 22 h give-up (decision H6);
+// failureInvalidRequote the one of a definitive requote whose offers break
+// customer-ordering's contract (ADR 0013).
 const (
-	failurePlaceRejected = "place-order-rejected"
-	failureUnresolved    = "placement-unresolved"
+	failurePlaceRejected  = "place-order-rejected"
+	failureUnresolved     = "placement-unresolved"
+	failureInvalidRequote = "upstream-invalid-requote"
 )
 
 // place sends the stored placement request (Idempotency-Key = sessionId) and
@@ -29,9 +33,22 @@ func (d Deps) place(ctx context.Context, s *checkoutsession.CheckoutSession) (vi
 // settlePlacement applies the answer of the place-order step: an error of any
 // kind is an unknown outcome (the semantic lock holds), a definitive answer is
 // recorded and, for a requote or a rejection, followed by the owed void.
+//
+// A definitive requote whose offers break customer-ordering's contract is an
+// upstream contract violation, not shopper input (ADR 0013): in the same unit
+// of work the session becomes FAILED (code upstream-invalid-requote, void
+// owed, CheckoutFailed), the alert is raised, the authorization is voided and
+// ErrUpstreamInvalidAnswer is returned with the session as it is afterwards.
 func (d Deps) settlePlacement(ctx context.Context, id checkoutsession.ID, out exchange.PlaceOutcome, placeErr error) (views.Session, error) {
+	var violation error
 	s, err := d.mutate(ctx, id, func(s *checkoutsession.CheckoutSession) error {
-		return d.record(s, out, placeErr)
+		violation = nil
+		err := d.record(s, out, placeErr)
+		if placeErr == nil && out.Kind == exchange.OutcomeRequote && errors.Is(err, checkoutsession.ErrContractViolation) {
+			violation = err
+			return s.RecordFailure(failureInvalidRequote, d.now())
+		}
+		return err
 	})
 	if superseded(err) {
 		return d.current(ctx, id)
@@ -39,13 +56,19 @@ func (d Deps) settlePlacement(ctx context.Context, id checkoutsession.ID, out ex
 	if err != nil {
 		return views.Session{}, err
 	}
-	if placeErr == nil && out.Kind == exchange.OutcomeRejected {
+	switch {
+	case violation != nil:
+		d.alert(ctx, failureInvalidRequote, string(id), "customer-ordering requoted with an offer that breaks its contract: "+violation.Error())
+	case placeErr == nil && out.Kind == exchange.OutcomeRejected:
 		d.alert(ctx, "place-order-rejected", string(id), out.Detail)
 	}
 	if s.VoidOwed() != nil {
 		if after := d.settleVoid(ctx, id); after != nil {
 			s = after
 		}
+	}
+	if violation != nil {
+		return views.Of(s), checkoutsession.ErrUpstreamInvalidAnswer
 	}
 	return views.Of(s), nil
 }

@@ -56,6 +56,7 @@ retrying is the job of the saga policies.
 | 2xx with an `orderId` | placed: `COMPLETED` |
 | 409 whose problem type is `offer-not-quotable`, `promise-capacity-exhausted` or `book-closed` | definitive requote: the re-quoted offers become `requotedOffers`, `REQUOTE_REQUIRED`, the authorization is voided |
 | 400 or 422 | a contract bug on this side: `FAILED` (`place-order-rejected`), voided, alert |
+| a definitive 409 whose requoted offer breaks the contract (no `expiresAt`, an unknown tier, no offer id) | an upstream contract violation, not shopper input ([ADR 0013](/docs/adr/0013-a-malformed-final-requote-fails-the-placement)): `FAILED` (`upstream-invalid-requote`), voided, alert; confirm answers the final 502 `upstream-invalid-answer` |
 | anything else: transport error, timeout, 5xx, a `concurrent-update` 409, a 2xx without an `orderId` | outcome UNKNOWN: the session stays `PLACING` (HTTP 202) and `ResolveInDoubtPlacements` replays |
 
 The re-quoted offers carry an optional IANA `timeZone`; each delivery-by bound is

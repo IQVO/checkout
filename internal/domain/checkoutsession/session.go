@@ -48,6 +48,12 @@ var (
 	ErrVoidPending = errors.New("void pending")
 	// ErrContractViolation (S1): sibling data cannot form a consistent session.
 	ErrContractViolation = errors.New("sibling contract violation")
+	// ErrUpstreamInvalidAnswer (ADR 0013): customer-ordering's definitive
+	// place-order answer breaks its contract (a requote whose offer has no
+	// expiresAt, an unknown tier, no offer id). The session is FAILED with
+	// code upstream-invalid-requote and the void owed; the answer never
+	// changes, so the confirm answer is final.
+	ErrUpstreamInvalidAnswer = errors.New("upstream invalid answer")
 )
 
 // Bounds and timings.

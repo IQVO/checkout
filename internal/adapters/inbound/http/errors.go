@@ -32,7 +32,9 @@ var errMalformedRequest = errors.New("request is not valid for this operation")
 //     can change (a lost optimistic lock, a fact another request or context
 //     has not delivered yet, a state the aggregate has not reached, a
 //     dependency that is not ready). NOT stored: the key is released and a
-//     retry executes again. A 5xx is never stored whatever its class says.
+//     retry executes again. A 5xx is stored only when its class is FINAL
+//     (ADR 0013: upstream-invalid-answer, the 502 of a session that is
+//     already FAILED); every other 5xx is RETRYABLE and never stored.
 //
 // When unsure between FINAL and RETRYABLE the class is RETRYABLE. A problem
 // that reaches the middleware without a class is released like RETRYABLE.
@@ -120,6 +122,7 @@ var problemCatalogue = []struct {
 	{checkoutsession.ErrOfferNotQuotable, unprocessable("offer-not-quotable", "A selected delivery offer is no longer quotable; refresh the delivery quote", replayRetryable)},
 	{ports.ErrCartNotFound, validationFailed},
 	{ports.ErrQuoteRejected, unprocessable("price-quote-rejected", "Pricing refused the quote request", replayRetryable)},
+	{checkoutsession.ErrUpstreamInvalidAnswer, newProblem(http.StatusBadGateway, "upstream-invalid-answer", "customer-ordering's final answer breaks its contract; the session failed and the authorization is voided", replayFinal)},
 	{checkoutsession.ErrContractViolation, newProblem(http.StatusBadGateway, "upstream-contract-violation", "A sibling service answered something the checkout cannot use", replayRetryable)},
 	{ports.ErrShoppingCartUnavailable, unavailable("shopping-cart")},
 	{ports.ErrDeliveryPromiseUnavailable, unavailable("delivery-promise")},

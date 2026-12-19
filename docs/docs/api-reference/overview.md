@@ -77,7 +77,8 @@ spec lists the three session routes and not the two probes. See the
   `placement-in-doubt`, `void-pending`, `illegal-transition`,
   `concurrent-update`, `idempotency-key-reused` (all 409), `validation-failed`,
   `price-quote-expired`, `offer-not-quotable`, `price-quote-rejected` (all 422),
-  `upstream-contract-violation` (502), `shopping-cart-unavailable`,
+  `upstream-contract-violation`, `upstream-invalid-answer` (both 502; the second is
+  FINAL and stored, ADR 0013), `shopping-cart-unavailable`,
   `delivery-promise-unavailable`, `pricing-unavailable`,
   `customer-payments-unavailable`, `customer-ordering-unavailable`,
   `dependency-unavailable` (the `/readyz` answer) (all 503) and `internal-error`

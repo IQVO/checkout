@@ -140,6 +140,9 @@ func (h *svHarness) doConfirm(t *rapid.T, m *svSess, token string) {
 	h.touch(m)
 	m.state, m.token, m.authSince, m.decline = cs.StateAuthorizing, token, h.now(), ""
 	wantVersion, wantErr := h.authorize(m)
+	if errors.Is(wantErr, cs.ErrUpstreamInvalidAnswer) {
+		h.cov.hit("confirm:invalidRequote")
+	}
 	if !errors.Is(err, wantErr) || v.State != m.state || v.Version != wantVersion {
 		t.Fatalf("confirm %s = %s v%d, %v; model %s v%d, %v", m.id, v.State, v.Version, err, m.state, wantVersion, wantErr)
 	}
@@ -164,9 +167,10 @@ func (h *svHarness) predictConfirm(m *svSess, token string) error {
 }
 
 // authorize is the saga from AUTHORIZING: one AuthorizePayment with <id>:auth:<attempt>, then the
-// recorded answer. It returns the error the caller sees (only the mismatch) and the version of the
-// session the caller is shown: after a mismatch that is the declined session, read before the void
-// is recorded.
+// recorded answer. It returns the error the caller sees (the mismatch, or ErrUpstreamInvalidAnswer
+// after an invalid requote, ADR 0013) and the version of the session the caller is shown: after a
+// mismatch that is the declined session, read before the void is recorded (O3); after an invalid
+// requote it is the FAILED session after the void.
 func (h *svHarness) authorize(m *svSess) (int64, error) {
 	h.authKeys = append(h.authKeys, m.id+":auth:"+itoa(m.attempt))
 	switch h.payments.answer[m.id] {
@@ -193,8 +197,8 @@ func (h *svHarness) authorize(m *svSess) (int64, error) {
 	h.touch(m)
 	m.state, m.authID, m.token, m.authSince = cs.StatePlacing, "auth-"+m.id+":auth:"+itoa(m.attempt), "", time.Time{}
 	m.since, m.placement = h.now(), true
-	h.place(m, false)
-	return m.version, nil
+	err := h.place(m, false)
+	return m.version, err
 }
 
 func (h *svHarness) decline(m *svSess, reason string) {
@@ -204,8 +208,11 @@ func (h *svHarness) decline(m *svSess, reason string) {
 }
 
 // place is one PlaceOrder with the stored body and its recorded answer; giveUp is the 22 h rule of
-// the in-doubt resolver (an unknown outcome at or after 22 h fails the session and voids).
-func (h *svHarness) place(m *svSess, giveUp bool) {
+// the in-doubt resolver (an unknown outcome at or after 22 h fails the session and voids). It
+// returns the error the caller sees: ErrUpstreamInvalidAnswer for a definitive requote whose offer
+// breaks customer-ordering's contract, which fails the session (upstream-invalid-requote), alerts
+// and voids at once, on the first answer and at any age (ADR 0013; it was O1: PLACING for good).
+func (h *svHarness) place(m *svSess, giveUp bool) error {
 	h.placeCalls++
 	switch h.placer.answer[m.id] {
 	case svInDoubt:
@@ -217,7 +224,7 @@ func (h *svHarness) place(m *svSess, giveUp bool) {
 			h.alertCodes = append(h.alertCodes, "placement-given-up-22h")
 			h.settleVoid(m)
 			h.cov.hit("inDoubt:giveUp")
-			return
+			return nil
 		}
 		h.touch(m)
 		m.tries++
@@ -238,12 +245,21 @@ func (h *svHarness) place(m *svSess, giveUp bool) {
 		h.alertCodes = append(h.alertCodes, "place-order-rejected")
 		h.settleVoid(m)
 		h.cov.hit("place:rejected")
+	case svRequoteNoExpiry, svRequoteBadTier:
+		h.closeAs(m, cs.StateFailed)
+		m.failure, m.voidOwed = "upstream-invalid-requote", true
+		h.event(m, "CheckoutFailed")
+		h.alertCodes = append(h.alertCodes, "upstream-invalid-requote")
+		h.settleVoid(m)
+		h.cov.hit("place:invalidRequote")
+		return cs.ErrUpstreamInvalidAnswer
 	default:
 		h.closeAs(m, cs.StateCompleted)
 		m.orderID = "order-" + m.id
 		h.event(m, "CheckoutCompleted")
 		h.cov.hit("place:placed")
 	}
+	return nil
 }
 
 func (h *svHarness) closeAs(m *svSess, to cs.State) {

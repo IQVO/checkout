@@ -69,6 +69,8 @@ type noMetrics struct{}
 
 func (noMetrics) SessionConfirmed(context.Context, string, string) {}
 
+func (noMetrics) PolicyStepFailed(context.Context, string) {}
+
 func (d Deps) publish(ctx context.Context, events []shared.Event) error {
 	if err := d.Outbox.Append(ctx, events...); err != nil {
 		return fmt.Errorf("append events to outbox: %w", err)
