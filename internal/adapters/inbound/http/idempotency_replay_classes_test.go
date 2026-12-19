@@ -167,35 +167,10 @@ func TestEveryProblemTypeDeclaresAReplayClass(t *testing.T) {
 			if !classDeclared(e.Class) {
 				t.Errorf("problem type %q (%d) declares no replay class (%q): set FINAL, OUTCOME or RETRYABLE on its catalogue entry (.claude/rules/fleet/idempotency-and-outbox.md)", e.Slug, e.Status, e.Class)
 			}
-			if e.Status >= http.StatusInternalServerError && e.Class != classRetryable && !finalServerError(e) {
+			if e.Status >= http.StatusInternalServerError && e.Class != classRetryable {
 				t.Errorf("problem type %q answers %d: a 5xx is never stored, so its class is RETRYABLE, got %q", e.Slug, e.Status, e.Class)
 			}
 		})
-	}
-}
-
-// finalServerErrors is this repo's one recorded deviation from the template (ADR 0013): the 502
-// upstream-invalid-answer is the answer of a confirm that already moved the session to FAILED,
-// so it is FINAL and stored. Every other 5xx stays RETRYABLE and unstored.
-var finalServerErrors = map[string]bool{"upstream-invalid-answer": true}
-
-func finalServerError(e problemEntry) bool {
-	return finalServerErrors[e.Slug] && e.Class == classFinal && e.Status == http.StatusBadGateway
-}
-
-// The deviation stays exactly one FINAL 502 of the catalogue: no other 5xx can join it unnoticed.
-func TestFinalServerErrorsAreTheRecordedDeviationOnly(t *testing.T) {
-	found := 0
-	for _, e := range newReplayAdapter(t).Catalogue() {
-		if e.Status >= http.StatusInternalServerError && e.Class != classRetryable {
-			if !finalServerError(e) {
-				t.Errorf("problem type %q (%d %s) is a stored 5xx outside ADR 0013", e.Slug, e.Status, e.Class)
-			}
-			found++
-		}
-	}
-	if found != len(finalServerErrors) {
-		t.Fatalf("found %d FINAL 5xx problem types, ADR 0013 records %d", found, len(finalServerErrors))
 	}
 }
 
@@ -228,7 +203,7 @@ func TestEveryProblemTypeIsReplayedOrReExecutedByItsClass(t *testing.T) {
 			h := &fakeHandler{script: []answerFn{refusing(a, e, e.Slug)}}
 			mw := a.Middleware(t, h)
 			key := "key-" + e.Slug
-			stored := e.Class != classRetryable && (e.Status < http.StatusInternalServerError || finalServerError(e))
+			stored := e.Class != classRetryable && e.Status < http.StatusInternalServerError
 			wantWrites := 0
 			if e.Class == classOutcome {
 				wantWrites = 1

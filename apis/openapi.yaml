@@ -244,12 +244,12 @@ paths:
             offer id). This is an upstream failure, not a shopper error: the
             session is already FAILED with failureCode upstream-invalid-requote,
             the authorization is voided (or owed and retried) and an alert is
-            raised. The answer is final: it is stored under the Idempotency-Key
-            and replayed (Idempotency-Replayed: true); a confirm under another
-            key answers 409 session-closed. Do not retry; open a new session.
-          headers:
-            Idempotency-Replayed:
-              $ref: '#/components/headers/IdempotencyReplayed'
+            raised. A 5xx, so never stored under the Idempotency-Key: the
+            key is released, and because the session is already FAILED a
+            retry with the same key re-runs the confirm and answers 409
+            session-closed (stored and replayed from then on). Read the
+            failureCode from GET /checkout-sessions/{sessionId}. Do not
+            retry; open a new session.
           content:
             application/problem+json:
               schema:
@@ -267,8 +267,7 @@ components:
         characters. A repeat of the same method, path and body replays the
         stored answer (response header Idempotency-Replayed: true) when that
         answer was a 2xx or a refusal that is final or committed state; a
-        refusal a retry can pass, and every 5xx but the final 502
-        upstream-invalid-answer (ADR 0013), is not stored: the key is
+        refusal a retry can pass, and every 5xx, is not stored: the key is
         released and the same request runs again. The same key on a different
         request whose answer was stored is 409 idempotency-key-reused.
       schema:

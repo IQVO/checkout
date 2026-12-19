@@ -136,10 +136,12 @@ the catalogue is RETRYABLE, so the class check alone already releases it).
   PLACING, ResolveInDoubtPlacements replayed the same answer every pass (no backoff, no 22 h give-up, no void) and its
   error stopped the sweep. Now: the refusal is `ErrContractViolation`, the session goes FAILED with
   `upstream-invalid-requote` (void owed, CheckoutFailed, alert) in the same unit of work, the void is sent, confirm
-  answers the FINAL 502 `upstream-invalid-answer` (stored by the Idempotency-Key guard), and the resolver counts such a
+  answers the 502 `upstream-invalid-answer` (a 5xx, never stored: a retry under the same key re-runs Confirm and answers
+  the stored FINAL 409 `session-closed`), and the resolver counts such a
   session as handled. A definitive answer the resolver cannot record for any other reason keeps the lock with the
   in-doubt backoff and is given up and voided at 22 h. The service model, the router model and the BDD features predict
-  the new outcome (`place:invalidRequote`, `confirm:invalidRequote`, `inDoubt:invalidRequote`, `fresh:storedFinal5xx`).
+  the new outcome (`place:invalidRequote`, `confirm:invalidRequote`, `inDoubt:invalidRequote`,
+  `fresh:invalidAnswerReleased`, `retry:invalidAnswerSessionClosed`).
 - **O2 (RESOLVED, ADR 0013) A mismatch stopped ResolveStuckAuthorizations.** Now no per-session failure stops any policy
   sweep (logged, counted on `checkout.policy.step.failures`, next session; only a cancelled context stops it), and a
   mismatch is a handled session: the model predicts every listed session handled (`stuck:mismatch`).

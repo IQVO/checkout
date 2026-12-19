@@ -84,11 +84,22 @@ Feature: The place-order step and the semantic lock
       | without expiresAt    |
       | with an unknown tier |
 
-  Scenario: The 502 of a malformed requote is final and replayed under the same key
+  Scenario: The 502 of a malformed requote is not stored; a retry with the same key answers session-closed
     Given customer-ordering answers a definitive 409 requoting offer "offer-9" without expiresAt
     When I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
-    And I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
     Then the API answers 502
     And the problem type is "upstream-invalid-answer"
+    When I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
+    Then the API answers 409
+    And the problem type is "session-closed"
+    And the answer is not a replay
+    When I POST "/checkout-sessions/sess-1/confirmations" with key "c1" and body {"paymentMethodToken":"tok_1"}
+    Then the API answers 409
+    And the problem type is "session-closed"
     And the answer is a replay
     And customer-ordering received 1 call with key "sess-1"
+    And 1 void was attempted
+    And the events published are "CheckoutOpened, CheckoutFailed"
+    When I read the session
+    Then the response field "state" is FAILED
+    And the response field "failureCode" is upstream-invalid-requote

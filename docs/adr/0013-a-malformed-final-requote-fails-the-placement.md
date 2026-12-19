@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-19, owner decision). Closes observation O1 and O2 of `PBT.md`. Amends
-[ADR 0011](/docs/adr/0011-every-problem-type-has-a-replay-class) (one FINAL 5xx). Builds on
+Accepted (2026-12-19, owner decision). Closes observation O1 and O2 of `PBT.md`. Adds one row to the replay-class
+table of [ADR 0011](/docs/adr/0011-every-problem-type-has-a-replay-class) (a RETRYABLE 502, as that ADR and the fleet
+rule require of every 5xx). Builds on
 [ADR 0003](/docs/adr/0003-synchronous-contracts-and-the-anti-corruption-layer) (the place-order outcome table) and
 decisions H5 (void owed) and H6 (in-doubt resolver) of [ADR 0002](/docs/adr/0002-checkout-assumptions).
 
@@ -35,17 +36,15 @@ it with `ErrValidation` and the saga had no answer for that:
    voided through the existing `settleVoid` path (`<sessionId>:void`; a failed void stays owed for
    `RetryOwedVoids`). No new state: `FAILED` already means "the placement ended without an order, the void is
    owed", and a 409 requote means the network placed nothing, so voiding is safe.
-2. **Confirm answers 502 `upstream-invalid-answer`** (`/problems/upstream-invalid-answer`,
-   `application/problem+json`, `ErrUpstreamInvalidAnswer`). It is distinct from `upstream-contract-violation`
-   (RETRYABLE: nothing committed when a session cannot open): here the command has committed a terminal state, so
-   the class is **FINAL** and the Idempotency-Key guard stores and replays it. The middleware rule becomes "a 5xx
-   is stored only when its problem declares FINAL"; this is the only such problem type
-   (`TestFinalServerErrorsAreTheRecordedDeviationOnly`). Every other 5xx, a panic and an unclassified answer stay
-   unstored. This is a recorded local deviation from the fleet rule `.claude/rules/fleet/idempotency-and-outbox.md`
-   ("a 5xx is never stored") and from the harness template's replay-class test, which carries a one-entry
-   exception list naming this ADR. A confirm under another key meets `session-closed` (409, FINAL) as for any
-   closed session. `GET /checkout-sessions/{sessionId}` shows `FAILED` with `failureCode`
-   `upstream-invalid-requote`.
+2. **The first Confirm answers 502 `upstream-invalid-answer`** (`/problems/upstream-invalid-answer`,
+   `application/problem+json`, `ErrUpstreamInvalidAnswer`), distinct from `upstream-contract-violation` (a sibling
+   answer that cannot open a session). It is a 5xx, so it follows the fleet rule
+   `.claude/rules/fleet/idempotency-and-outbox.md` unchanged: class RETRYABLE, **never stored**, the key is
+   released. No exception is carved. Retries stay deterministic because the command has already committed the
+   terminal state: the same request again (same key) re-runs Confirm, which meets a closed session and answers the
+   FINAL `409 session-closed`; that answer is stored and replayed from then on. A retry places nothing, voids nothing
+   and publishes nothing again. The failure reason is read from `GET /checkout-sessions/{sessionId}`: `FAILED` with
+   `failureCode` `upstream-invalid-requote` (the `session-closed` problem body is unchanged).
 3. **A policy sweep never stops on one session.** `Deps.sweep` logs a per-session failure (`WARN`, with policy and
    sessionId), counts it on `checkout.policy.step.failures` (`policy` attribute) and goes on with the next session;
    only a cancelled context stops it, and a session another actor moved on or deleted is skipped as before. Settled
@@ -59,14 +58,13 @@ it with `ErrValidation` and the saga had no answer for that:
 
 ## Consequences
 
-- A shopper whose placement hit a broken requote gets a final, stable 502 at once instead of a misleading 422, the
-  money hold is released within the pass, and the BFF shows the failure; analytics see `CheckoutFailed` with the new
-  code.
+- A shopper whose placement hit a broken requote gets a 502 at once instead of a misleading 422; a retry of that
+  confirm gets `409 session-closed`, the money hold is released within the pass, and the BFF reads the failure
+  from the session; analytics see `CheckoutFailed` with the new code.
 - The checkout now trusts customer-ordering's requote less: any offer the domain refuses fails the placement
   instead of retrying. That is intended: the answer is replayed byte for byte under the same key, so a retry can
   never get a different one.
 - Consumers that pin `apis/openapi.yaml` (the BFFs) see a new `502` response on the confirm route; it is additive.
   No AsyncAPI change (same event type, a new `code` value in a free-text field).
 - One more metric instrument; observability and runbook docs name it.
-- The fleet rule and the template test still say "a 5xx is never stored"; amending them upstream (or reverting this
-  class to RETRYABLE) is the owner's call. Until then the exception lives in this repo only, named and tested.
+- The Idempotency-Key middleware and the fleet replay-class test are unchanged.

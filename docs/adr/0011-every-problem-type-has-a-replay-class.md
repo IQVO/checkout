@@ -5,8 +5,7 @@
 Accepted (2026-11-19). Adopts the fleet rule decided by the owner on 2026-11-18 (standard:
 warehouse-harness-template `docs/idempotency-replay-classes.md`). Supersedes one sentence of
 [ADR 0009](/docs/adr/0009-adopt-the-fleet-rest-api-guideline) item 2 ("A 2xx or 4xx answer is stored for 24
-hours"); the rest of ADR 0009 stands. Amended by [ADR 0013](/docs/adr/0013-a-malformed-final-requote-fails-the-placement)
-(2026-12-19): one 5xx, the 502 `upstream-invalid-answer`, is FINAL and stored; every other 5xx stays unstored.
+hours"); the rest of ADR 0009 stands.
 
 ## Context
 
@@ -73,7 +72,7 @@ its answer when it is stored. Across replicas both execute (see above).
 | `offer-not-quotable` | RETRYABLE | 422 | the offers come from the cart's selections, not from the body, and delivery-promise answering 404 is read as "not quotable" (`open.go` 152, `deliverypromise/gateway.go` 45-46): the identical body can pass after the shopper refreshes the delivery quote. J5 |
 | `validation-failed` | RETRYABLE | 422 | MIXED: the request's own fields (`handlers.go` 38-41, `transitions.go` 51), a quote that is already expired (`open.go` 100) and a cart shopping-cart does not know yet (`ports.ErrCartNotFound`, `shoppingcart/gateway.go` 71). One class per slug. J2 |
 | `price-quote-rejected` | RETRYABLE | 422 | pricing's 4xx: an unpriced item or a request the checkout got wrong (`pricing/gateway.go` 70, 92-93); pricing data changes. J6 |
-| `upstream-invalid-answer` | FINAL | 502 | ADR 0013: customer-ordering's final requote breaks its contract; the confirm already moved the session to FAILED (void owed, `settle.go`), a state that only moves one way, so a retry under the key must replay this answer, not re-run into `session-closed`. The one stored 5xx |
+| `upstream-invalid-answer` | RETRYABLE | 502 | ADR 0013: customer-ordering's final requote breaks its contract; the confirm has already moved the session to FAILED (void owed, `settle.go`). A 5xx is never stored: a retry under the key re-runs Confirm and answers the FINAL `session-closed` |
 | `upstream-contract-violation` | RETRYABLE | 502 | a sibling answer the checkout cannot use (`allocate.go`, `open_session.go` 57-59); a 5xx is never stored |
 | `shopping-cart-unavailable` | RETRYABLE | 503 | a 5xx is never stored |
 | `delivery-promise-unavailable` | RETRYABLE | 503 | a 5xx is never stored |

@@ -58,6 +58,7 @@ type ckHarness struct {
 	sessions []string
 	keys     int
 	stored   map[string]ckStored
+	invalid  map[string]ckRequest // the request whose last answer under the key was the released 502 upstream-invalid-answer
 	last     *ckRequest
 	events   int
 }
@@ -67,7 +68,7 @@ func newCKHarness(t *rapid.T, cov *modelCoverage) *ckHarness {
 	s := memory.NewStore(clock)
 	carts, offers := memory.NewCarts(), memory.NewOffers()
 	h := &ckHarness{t: t, cov: cov, store: s, clock: clock, payments: &memory.Payments{}, placer: &memory.Placer{}, carts: carts,
-		classes: map[string]string{}, stored: map[string]ckStored{}}
+		classes: map[string]string{}, stored: map[string]ckStored{}, invalid: map[string]ckRequest{}}
 	deps := usecases.Deps{
 		Sessions: s.Sessions(), Carts: carts, Offers: offers, Quoter: memory.NewQuoter(clock), Payments: h.payments,
 		Placer: h.placer, Outbox: s.Outbox(), UoW: s.UnitOfWork(), Clock: clock, IDs: &memory.SequentialIDs{}, Alerter: &memory.Alerts{},
@@ -99,7 +100,8 @@ func TestIdempotencyKeyRouterModelPropCoverage(t *testing.T) {
 	t.Logf("outcomes %v", cov.outcomes)
 	cov.require(t, nil, "fresh:stored2xx", "fresh:storedProblem", "fresh:released", "retry:replayed", "retry:rerun",
 		"retry:expired", "reuse:conflict", "reuse:free", "nokey:required", "event:CheckoutOpened", "event:CheckoutCompleted",
-		"event:CheckoutPlacementInDoubt", "event:CheckoutFailed", "confirm:202", "fresh:5xx", "fresh:storedFinal5xx")
+		"event:CheckoutPlacementInDoubt", "event:CheckoutFailed", "confirm:202", "fresh:5xx", "fresh:invalidAnswerReleased",
+		"retry:invalidAnswerSessionClosed")
 }
 
 func runRouterModel(t *rapid.T, cov *modelCoverage) {
@@ -155,22 +157,18 @@ func (h *ckHarness) fresh(r ckRequest) *httptest.ResponseRecorder {
 	}
 	slug := ckSlug(rec)
 	class := h.classes[slug]
-	// A FINAL problem is stored whatever its status (ADR 0013: the one FINAL 5xx is the 502
-	// upstream-invalid-answer of a session the confirm already failed); OUTCOME only below 500.
-	wantStored := ok || class == "FINAL" || rec.Code < 500 && class == "OUTCOME"
+	wantStored := ok || rec.Code < 500 && (class == "FINAL" || class == "OUTCOME")
 	switch {
 	case h.held(r.key) != wantStored:
 		h.t.Fatalf("POST %s -> %d %s (class %q): key held = %v, want %v", r.path, rec.Code, rec.Body.String(), class, !wantStored, wantStored)
 	case wantStored:
 		h.stored[r.key] = ckStored{req: r, status: rec.Code, body: rec.Body.String(), at: h.clock.Now()}
 		h.cov.hit(map[bool]string{true: "fresh:stored2xx", false: "fresh:storedProblem"}[ok])
-		if rec.Code >= 500 {
-			h.cov.hit("fresh:storedFinal5xx")
-		}
 	default:
 		delete(h.stored, r.key)
 		h.cov.hit("fresh:released")
 	}
+	h.checkAfterInvalidAnswer(r, rec, slug)
 	if !ok && slug != ckInvalidAnswer {
 		if after := h.store.Counts(); after != before {
 			h.t.Fatalf("POST %s -> %d changed the store: %+v -> %+v", r.path, rec.Code, before, after)
@@ -265,12 +263,32 @@ func (h *ckHarness) confirm(t *rapid.T) {
 	}
 }
 
-// ckInvalidAnswer is the slug of the FINAL 502 of a malformed final requote (ADR 0013).
+// ckInvalidAnswer is the slug of the 502 of a malformed final requote (ADR 0013): a 5xx, so it is
+// never stored, although the confirm has already moved the session to FAILED.
 const ckInvalidAnswer = "upstream-invalid-answer"
+
+// checkAfterInvalidAnswer: a confirm answered 502 upstream-invalid-answer left its session FAILED
+// and its key released, so the same request again re-runs Confirm and must answer the FINAL 409
+// session-closed (fresh stores it as any FINAL refusal) and change nothing: no event (checkEvents)
+// and no store change (the Counts check in fresh).
+func (h *ckHarness) checkAfterInvalidAnswer(r ckRequest, rec *httptest.ResponseRecorder, slug string) {
+	if prev, ok := h.invalid[r.key]; ok && prev == r {
+		if rec.Code != http.StatusConflict || slug != "session-closed" {
+			h.t.Fatalf("POST %s (key %s) after a 502 upstream-invalid-answer = %d %s, want 409 session-closed",
+				r.path, r.key, rec.Code, rec.Body.String())
+		}
+		h.cov.hit("retry:invalidAnswerSessionClosed")
+	}
+	delete(h.invalid, r.key)
+	if slug == ckInvalidAnswer {
+		h.invalid[r.key] = r
+		h.cov.hit("fresh:invalidAnswerReleased")
+	}
+}
 
 // program makes the next authorizations or placements unknown (202 answers), shopping-cart
 // unreachable (a 5xx, never stored), the next placement a definitive requote whose offer has no
-// expiresAt (the FINAL 502 upstream-invalid-answer, stored), or clears that.
+// expiresAt (the 502 upstream-invalid-answer: not stored, the session FAILED), or clears that.
 func (h *ckHarness) program(t *rapid.T) {
 	h.payments.AuthErr, h.placer.Fail, h.carts.Err, h.placer.Script = nil, nil, nil, nil
 	switch rapid.IntRange(0, 4).Draw(t, "outage") {
