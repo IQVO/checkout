@@ -98,6 +98,8 @@ func TestIdempotencyKeyRouterModelPropCoverage(t *testing.T) {
 	cov := newModelCoverage()
 	rapid.Check(t, func(t *rapid.T) { runRouterModel(t, cov) })
 	t.Logf("outcomes %v", cov.outcomes)
+	t.Logf("rare: fresh:invalidAnswerReleased=%d retry:invalidAnswerSessionClosed=%d",
+		cov.outcomes["fresh:invalidAnswerReleased"], cov.outcomes["retry:invalidAnswerSessionClosed"])
 	cov.require(t, nil, "fresh:stored2xx", "fresh:storedProblem", "fresh:released", "retry:replayed", "retry:rerun",
 		"retry:expired", "reuse:conflict", "reuse:free", "nokey:required", "event:CheckoutOpened", "event:CheckoutCompleted",
 		"event:CheckoutPlacementInDoubt", "event:CheckoutFailed", "confirm:202", "fresh:5xx", "fresh:invalidAnswerReleased",
@@ -109,6 +111,7 @@ func runRouterModel(t *rapid.T, cov *modelCoverage) {
 	actions := map[string]func(*rapid.T){
 		"open": h.open, "open2": h.open, "confirm": h.confirm, "confirm2": h.confirm, "program": h.program,
 		"retry": h.retry, "retry2": h.retry, "reuse": h.reuse, "nokey": h.nokey, "clock": h.tick,
+		"malformed": h.malformedRequote,
 	}
 	counted := map[string]func(*rapid.T){"": func(*rapid.T) {}}
 	for name, act := range actions {
@@ -299,9 +302,44 @@ func (h *ckHarness) program(t *rapid.T) {
 	case 2:
 		h.carts.Err = ports.ErrShoppingCartUnavailable
 	case 3:
-		h.placer.Script = []memory.PlaceStep{{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{{
-			OfferID: "offer-9", GroupNo: 1, Tier: cs.TierTwoDay, DeliverByEarliest: "2026-10-27", DeliverByLatest: "2026-10-28",
-		}}}}}
+		h.scriptMalformedRequote()
+	}
+}
+
+// scriptMalformedRequote makes the next placement a definitive requote whose offer has no expiresAt.
+func (h *ckHarness) scriptMalformedRequote() {
+	h.placer.Script = []memory.PlaceStep{{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{{
+		OfferID: "offer-9", GroupNo: 1, Tier: cs.TierTwoDay, DeliverByEarliest: "2026-10-27", DeliverByLatest: "2026-10-28",
+	}}}}}
+}
+
+// malformedRequote draws the malformed-requote path on purpose (a uniform program -> open -> confirm
+// -> retry chain reaches it in only a few of 100 runs): in one draw in three it lifts the outages
+// for its own requests (and puts them back after), scripts the
+// malformed final requote, opens a session and confirms it through the same checked helpers (fresh
+// predicts the 502 released and the CheckoutFailed), and then, in most draws, re-sends that confirm
+// with the same key at once through retry, which must answer the FINAL 409 session-closed. Nothing
+// here is asserted that the other actions do not assert too; it only makes the chain likely.
+func (h *ckHarness) malformedRequote(t *rapid.T) {
+	if rapid.IntRange(0, 2).Draw(t, "malformedNow") != 0 { // keep the other chains (outage -> confirm) as likely as before
+		return
+	}
+	authErr, placeFail, cartsErr, script := h.payments.AuthErr, h.placer.Fail, h.carts.Err, h.placer.Script
+	defer func() { // the programmed outage stays in force for the next actions
+		h.payments.AuthErr, h.placer.Fail, h.carts.Err, h.placer.Script = authErr, placeFail, cartsErr, script
+	}()
+	h.payments.AuthErr, h.placer.Fail, h.carts.Err = nil, nil, nil
+	h.scriptMalformedRequote()
+	rec := h.fresh(ckRequest{path: "/checkout-sessions", key: h.newKey(),
+		body: `{"cartId":"cart-1","shopperId":"shopper-1","shipToAddressId":"addr-1"}`})
+	var a ckAnswer
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &a) != nil || a.SessionID == "" {
+		t.Fatalf("open with a ready cart and no outage = %d %s, want 201 with a sessionId", rec.Code, rec.Body.String())
+	}
+	// the FAILED session stays out of h.sessions: confirm/reuse draw open sessions as often as before
+	h.fresh(ckRequest{path: "/checkout-sessions/" + a.SessionID + "/confirmations", key: h.newKey(), body: `{"paymentMethodToken":"tok_1"}`})
+	if rapid.IntRange(0, 3).Draw(t, "retryAfterInvalidAnswer") > 0 {
+		h.retry(t)
 	}
 }
 
