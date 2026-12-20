@@ -53,8 +53,8 @@ Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/a
 6. **Every POST is behind `RequireIdempotencyKey`** (ADR 0009): a global
    1-128 printable-ASCII key; same key + fingerprint replays with
    `Idempotency-Replayed: true`, another fingerprint is 409
-   `idempotency-key-reused`; 5xx answers are never stored, except the one
-   FINAL 502 `upstream-invalid-answer` (ADR 0013, the session is already FAILED). Keys sent to
+   `idempotency-key-reused`; 5xx answers are never stored (the 502
+   `upstream-invalid-answer` included: a same-key retry answers 409 `session-closed`). Keys sent to
    siblings stay within 128 characters. Errors are RFC 9457 problems
    `/problems/<slug>`.
 7. **Real Postgres and Kafka only.** `cmd/api` refuses to boot without
