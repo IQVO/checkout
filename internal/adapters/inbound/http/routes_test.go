@@ -1,7 +1,9 @@
 package http_test
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,4 +129,45 @@ func TestConfirmClosedAndMismatch(t *testing.T) {
 	e2.open()
 	e2.payments.Script = []memory.AuthStep{{Mutate: func(a *exchange.Authorization) { a.TotalMinor++ }}}
 	e2.wantProblem(e2.post("/checkout-sessions/sess-1/confirmations", confirmBody), http.StatusConflict, "authorization-mismatch")
+}
+
+// ADR 0013: a definitive requote whose offer breaks customer-ordering's contract answers 502
+// upstream-invalid-answer. A 5xx is never stored (fleet rule), so the key is released; the session
+// is already FAILED, so the same request again re-runs Confirm and answers the FINAL 409
+// session-closed, which is stored and then replayed. Nothing is placed, voided or published twice.
+func TestConfirmMalformedRequoteAnswers502ThenSessionClosed(t *testing.T) {
+	e := newEnv(t)
+	e.open()
+	e.placer.Script = []memory.PlaceStep{{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{{
+		OfferID: "offer-9", GroupNo: 1, Tier: cs.TierSameDay, DeliverByEarliest: "2026-10-26", DeliverByLatest: "2026-10-27"}}}}}
+	first := e.do(http.MethodPost, "/checkout-sessions/sess-1/confirmations", "c-502", confirmBody)
+	e.wantProblem(first, http.StatusBadGateway, "upstream-invalid-answer")
+	if first.Header.Get("Idempotency-Replayed") != "" {
+		t.Fatalf("the first answer is marked replayed")
+	}
+	if _, err := e.store.Idempotency().Get(context.Background(), "c-502"); err == nil {
+		t.Fatal("the 502 was stored under the key: a 5xx is never stored")
+	}
+	events, voids := len(e.store.Outbox().Events()), append([]string(nil), e.payments.VoidKeys...)
+	if !slices.Equal(voids, []string{"sess-1:void"}) {
+		t.Fatalf("void keys %v after the 502", voids)
+	}
+
+	again := e.do(http.MethodPost, "/checkout-sessions/sess-1/confirmations", "c-502", confirmBody)
+	e.wantProblem(again, http.StatusConflict, "session-closed")
+	if again.Header.Get("Idempotency-Replayed") != "" {
+		t.Fatalf("the retry after a released 502 is a fresh run, not a replay")
+	}
+	third := e.do(http.MethodPost, "/checkout-sessions/sess-1/confirmations", "c-502", confirmBody)
+	if third.Status != http.StatusConflict || third.Body != again.Body || third.Header.Get("Idempotency-Replayed") != "true" {
+		t.Fatalf("third = %d replayed=%q %s, want the stored FINAL 409", third.Status, third.Header.Get("Idempotency-Replayed"), third.Body)
+	}
+	if len(e.placer.Calls) != 1 || len(e.store.Outbox().Events()) != events || !slices.Equal(e.payments.VoidKeys, voids) {
+		t.Fatalf("place calls %d, events %d (want %d), voids %v: a retry changes nothing", len(e.placer.Calls),
+			len(e.store.Outbox().Events()), events, e.payments.VoidKeys)
+	}
+	m := e.get("/checkout-sessions/sess-1").json(t)
+	if m["state"] != "FAILED" || m["failureCode"] != "upstream-invalid-requote" {
+		t.Fatalf("session %v", m)
+	}
 }

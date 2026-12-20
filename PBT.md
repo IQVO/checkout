@@ -68,7 +68,10 @@ the 128-character sibling bound, the cart sometimes not ready, an offer sometime
 margin), ConfirmSession (drawn token, unknown ids), GetSession and the five policies over the in-memory store (atomic
 unit of work, repository, outbox) with the memory cart, offer and quote doubles, plus local payment and ordering fakes
 whose answer is programmed per session (authorized, declined with or without a reason, outage, amount mismatch; placed,
-unknown, definitive requote, rejected; voids that fail). After every step every stored session (state, version, attempt,
+unknown, definitive requote, rejected, a definitive requote whose offer has no `expiresAt` or an unknown tier (ADR 0013:
+FAILED `upstream-invalid-requote`, void, alert, `ErrUpstreamInvalidAnswer` from confirm, handled by both resolvers);
+voids that fail). A mismatch or an invalid requote in `ResolveStuckAuthorizations` is a handled session and the sweep
+goes on. After every step every stored session (state, version, attempt,
 token, owed void, authorization and order ids, failure code, decline reason, backoff and alert mark, stored placement and
 its start) equals the model; the outbox holds exactly the expected CloudEvents, encoded with the real Kafka encoder and
 decoded with `cloudevents.Decode` (type `com.retailnetwork.storefront.checkout.checkoutsession.<Event>`, subject =
@@ -128,21 +131,20 @@ the catalogue is RETRYABLE, so the class check alone already releases it).
 
 ## Observations
 
-- **O1 (OPEN DECISION) A definitive requote with a malformed offer keeps the session PLACING for good.** customer-ordering's
-  409 offer-not-quotable / promise-capacity-exhausted / book-closed is mapped to a requote without validating the
-  offers; an offer without `expiresAt` (or with an unknown tier, or no offer id) is then refused by
-  `RecordRequoteRequired` (ErrValidation). ConfirmSession answers that validation error, the session stays PLACING with
-  no in-doubt record, and ResolveInDoubtPlacements gets the same replayed answer on every pass: it never backs off, never
-  gives up at 22 h (the give-up is only for unknown outcomes), never voids (customer-payments' 24 h backstop is the only
-  exit), and the error stops its sweep, so later due sessions wait behind it. Reproduced with the memory doubles
-  (`Script` with a requote whose offer has a zero `ExpiresAt`: confirm -> ErrValidation, resolve at +1 m and +23 h ->
-  handled 0, PLACING, no void). Options for the owner: treat a malformed definitive answer as a sibling contract
-  violation in the adapter (unknown outcome: backoff, 22 h give-up and void) or record the requote without the
-  malformed offers. Either changes the confirm answer and the policy outcome, so it is not changed here.
-- **O2 A mismatch stops ResolveStuckAuthorizations.** When the re-called authorization answers another amount, the
-  session is saved DECLINED with the void owed and voided, but Execute returns ErrAuthorizationMismatch and the sweep
-  stops: the remaining stuck sessions wait for the next run (sweep skips only superseded and not-found sessions). The
-  model pins it.
+- **O1 (RESOLVED, ADR 0013) A definitive requote with a malformed offer kept the session PLACING for good.** Was:
+  `RecordRequoteRequired` refused the offer with ErrValidation, confirm answered 422 validation-failed, the session stayed
+  PLACING, ResolveInDoubtPlacements replayed the same answer every pass (no backoff, no 22 h give-up, no void) and its
+  error stopped the sweep. Now: the refusal is `ErrContractViolation`, the session goes FAILED with
+  `upstream-invalid-requote` (void owed, CheckoutFailed, alert) in the same unit of work, the void is sent, confirm
+  answers the 502 `upstream-invalid-answer` (a 5xx, never stored: a retry under the same key re-runs Confirm and answers
+  the stored FINAL 409 `session-closed`), and the resolver counts such a
+  session as handled. A definitive answer the resolver cannot record for any other reason keeps the lock with the
+  in-doubt backoff and is given up and voided at 22 h. The service model, the router model and the BDD features predict
+  the new outcome (`place:invalidRequote`, `confirm:invalidRequote`, `inDoubt:invalidRequote`,
+  `fresh:invalidAnswerReleased`, `retry:invalidAnswerSessionClosed`).
+- **O2 (RESOLVED, ADR 0013) A mismatch stopped ResolveStuckAuthorizations.** Now no per-session failure stops any policy
+  sweep (logged, counted on `checkout.policy.step.failures`, next session; only a cancelled context stops it), and a
+  mismatch is a handled session: the model predicts every listed session handled (`stuck:mismatch`).
 - **O3 The mismatch answer shows the session before the void.** ConfirmSession returns the declined session read before
   `settleVoid` records the void, so its version is one lower than the stored one when the void succeeded (the state is
   the same). The model pins it.

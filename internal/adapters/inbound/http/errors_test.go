@@ -23,6 +23,7 @@ func TestEveryDomainAndPortErrorHasItsProblem(t *testing.T) {
 		{cs.ErrVoidPending, 409, "void-pending"},
 		{cs.ErrPriceQuoteExpired, 422, "price-quote-expired"},
 		{cs.ErrOfferNotQuotable, 422, "offer-not-quotable"},
+		{cs.ErrUpstreamInvalidAnswer, 502, "upstream-invalid-answer"},
 		{cs.ErrContractViolation, 502, "upstream-contract-violation"},
 		{ports.ErrQuoteRejected, 422, "price-quote-rejected"},
 		{ports.ErrPricingUnavailable, 503, "pricing-unavailable"},

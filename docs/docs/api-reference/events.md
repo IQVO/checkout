@@ -57,7 +57,7 @@ Source: `internal/adapters/outbound/kafka/testdata/CheckoutCompleted.golden.json
 | `CheckoutOpened` | `retailnetwork.checkout.analytics` | a session is opened | `sessionId`, `cartId`, `shopperId`, `totalMinor`, `openedAt` |
 | `CheckoutDeclined` | `retailnetwork.checkout.analytics` | the payment was declined, or the authorized amount was not the quote total (reason `authorization-mismatch`) | `sessionId`, `reason`, `at` |
 | `CheckoutRequoteRequired` | `retailnetwork.checkout.analytics` | a definitive 409 of the place-order step | `sessionId`, `requotedOffers[{offerId, groupNo, tier, deliverByEarliest, deliverByLatest, expiresAt}]`, `at` |
-| `CheckoutFailed` | `retailnetwork.checkout.analytics` | the place-order step rejected the request (`place-order-rejected`) or the in-doubt placement was given up at 22 h (`placement-unresolved`) | `sessionId`, `code`, `at` |
+| `CheckoutFailed` | `retailnetwork.checkout.analytics` | the place-order step rejected the request (`place-order-rejected`) the in-doubt placement was given up at 22 h (`placement-unresolved`), or a definitive requote broke customer-ordering's contract (`upstream-invalid-requote`) | `sessionId`, `code`, `at` |
 | `CheckoutSessionExpired` | `retailnetwork.checkout.analytics` | an `OPEN` or `DECLINED` session passed its quote expiry | `sessionId`, `at` |
 | `CheckoutPlacementInDoubt` | `retailnetwork.checkout.analytics` | the place-order outcome became unknown (first time only) | `sessionId`, `placingSince`, `at` |
 

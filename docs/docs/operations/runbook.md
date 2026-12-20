@@ -260,11 +260,14 @@ Each tick drains its backlog in batches of 200 (a full batch means there may be
 more). A failing tick is logged (`scheduled sweep failed; trying again at the
 next tick`) and retried at the next one, never fatal. Several replicas are
 safe: a session another actor already moved is skipped, and every transition
-is an optimistic-version save.
+is an optimistic-version save. A session a policy cannot settle never stops the
+sweep: it is logged (WARN `a policy could not settle a session; the sweep goes
+on`, with the sessionId), counted on `checkout.policy.step.failures` and the
+next session runs (ADR 0013).
 
 Alerts are ERROR log lines `"msg":"ALERT"` with a stable `alert` field:
 `placement-in-doubt-20h`, `placement-given-up-22h`, `place-order-rejected`,
-`authorization-mismatch`, `sibling-contract-violation`. See
+`upstream-invalid-requote`, `authorization-mismatch`, `sibling-contract-violation`. See
 [Observability](/docs/operations/observability#alerts).
 
 ## Configuration in the chart

@@ -38,6 +38,7 @@ baggage.
 | Instrument | Type | Unit | Attributes | Emitted by |
 | --- | --- | --- | --- | --- |
 | `checkout.sessions.confirmed` | counter (int64) | `{session}` | `outcome`, `reason` (set only when there is one) | `cmd/api`, one increment per ConfirmSession attempt (`internal/adapters/outbound/telemetry/session_metrics.go`, meter `github.com/IQVO/checkout`) |
+| `checkout.policy.step.failures` | counter (int64) | `{session}` | `policy` (`resolve-in-doubt-placements`, `resolve-stuck-authorizations`, `expire-on-quote-expiry`, `purge-stored-placements`) | `cmd/api`, one increment per session a scheduled policy could not settle on a pass; the sweep goes on with the next session (ADR 0013). A WARN `a policy could not settle a session; the sweep goes on` carries the sessionId and error |
 | `http.server.request.duration` | histogram (float64) | `s` | HTTP method, route pattern and status, as set by otelchi's metric middleware | all three binaries (`otelchimetric`); buckets 5 ms to 10 s. Prometheus exposes it as `http_server_request_duration_seconds_*`. |
 | Go runtime (`go.*` / `runtime.go.*`) | gauges and counters | various | none | OTel Go runtime instrumentation (goroutines, heap, GC) |
 
@@ -49,7 +50,7 @@ baggage.
 | `completed` | the order was placed | none |
 | `requote-required` | the network re-quoted; the authorization is voided | none |
 | `declined` | payment refused, or the authorized amount was not the quote total | `payment-declined`, `authorization-mismatch`, or `authorization-rejected: <slug>` |
-| `failed` | the place-order step rejected the request (or the session had already failed) | the failure code, `place-order-rejected` |
+| `failed` | the place-order step rejected the request, customer-ordering's final requote broke its contract (502 `upstream-invalid-answer`), or the session had already failed | the failure code, `place-order-rejected` or `upstream-invalid-requote` |
 | `in-doubt` | the outcome is unknown and a policy resolves it | `placement-in-doubt` (PLACING) or `authorization-unknown` (AUTHORIZING) |
 | `refused` | the confirm was refused before or after the saga | `session-closed`, `price-quote-expired`, `not-found`, `concurrent-update`, `illegal-transition`, `validation-failed`, `internal-error` |
 
@@ -139,6 +140,7 @@ The saga raises named alerts as ERROR lines through `internal/adapters/outbound/
 | `placement-in-doubt-20h` | a session has been `PLACING` for 20 h (once) |
 | `placement-given-up-22h` | the 22 h give-up fired: `FAILED` with the void owed |
 | `place-order-rejected` | customer-ordering answered 400 or 422 (a contract bug on this side) |
+| `upstream-invalid-requote` | customer-ordering's definitive requote carried an offer that breaks its contract: `FAILED` with the void (ADR 0013) |
 | `authorization-mismatch` | customer-payments authorized an amount or currency that is not the quote total |
 | `sibling-contract-violation` | sibling data cannot form a consistent session (HTTP 502 `upstream-contract-violation`) |
 

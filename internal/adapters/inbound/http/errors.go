@@ -120,6 +120,10 @@ var problemCatalogue = []struct {
 	{checkoutsession.ErrOfferNotQuotable, unprocessable("offer-not-quotable", "A selected delivery offer is no longer quotable; refresh the delivery quote", replayRetryable)},
 	{ports.ErrCartNotFound, validationFailed},
 	{ports.ErrQuoteRejected, unprocessable("price-quote-rejected", "Pricing refused the quote request", replayRetryable)},
+	// ADR 0013: a 5xx, so RETRYABLE and never stored (fleet rule). The session is already
+	// FAILED, so a retry under the same key re-runs Confirm and answers the FINAL 409
+	// session-closed, which is stored.
+	{checkoutsession.ErrUpstreamInvalidAnswer, newProblem(http.StatusBadGateway, "upstream-invalid-answer", "customer-ordering's final answer breaks its contract; the session failed and the authorization is voided", replayRetryable)},
 	{checkoutsession.ErrContractViolation, newProblem(http.StatusBadGateway, "upstream-contract-violation", "A sibling service answered something the checkout cannot use", replayRetryable)},
 	{ports.ErrShoppingCartUnavailable, unavailable("shopping-cart")},
 	{ports.ErrDeliveryPromiseUnavailable, unavailable("delivery-promise")},

@@ -68,9 +68,25 @@ func TestRequotedOfferValidation(t *testing.T) {
 	for name, m := range mut {
 		o := good
 		m(&o)
-		if err := placing(t).RecordRequoteRequired([]cs.RequotedOffer{o}, t0); !isErr(err, shared.ErrValidation) {
-			t.Fatalf("%s: %v", name, err)
+		s := placing(t)
+		before := s.Snapshot()
+		err := s.RecordRequoteRequired([]cs.RequotedOffer{o}, t0)
+		if !isErr(err, shared.ErrValidation) || !isErr(err, cs.ErrContractViolation) {
+			t.Fatalf("%s: %v, want a contract violation (ADR 0013)", name, err)
 		}
+		if s.State() != cs.StatePlacing || s.Version() != before.Version || len(s.PullEvents()) != 0 || s.VoidOwed() != nil {
+			t.Fatalf("%s: a refused requote changed the session: %+v", name, s.Snapshot())
+		}
+	}
+}
+
+// TestRecordRequoteRequiredFromWrongStateIsNoContractViolation: only the offers make a contract
+// violation; a requote for a session that is not PLACING is an illegal transition or closed.
+func TestRecordRequoteRequiredFromWrongStateIsNoContractViolation(t *testing.T) {
+	offer := cs.RequotedOffer{OfferID: "o9", GroupNo: 1, Tier: cs.TierSameDay, DeliverByEarliest: "2026-10-26", DeliverByLatest: "2026-10-27"}
+	err := opened(t).RecordRequoteRequired([]cs.RequotedOffer{offer}, t0)
+	if !isErr(err, shared.ErrIllegalTransition) || isErr(err, cs.ErrContractViolation) {
+		t.Fatalf("requote of an OPEN session: %v", err)
 	}
 }
 
