@@ -31,12 +31,23 @@ binary is wired from the read repository only (`inbound/mcp.NewDeps`) and
 One tool, read-only. A live `tools/list` against `cmd/mcp` built from this
 branch returned exactly one entry:
 
-| Tool | Input | Annotations | Description |
-| --- | --- | --- | --- |
-| `get_checkout_session` | `sessionId` (string, required): the checkout session id, for example `sess-3f9c1a2b4d5e`; 1 to 128 characters | `readOnlyHint: true`, `idempotentHint: true`, `openWorldHint: false` | Read a checkout session by id: its state, the cart and shopper references, the numbered lines and shipment groups, the binding total and currency, when the price quote expires, the payment authorization id, the placed order id, the re-quoted offers of a `REQUOTE_REQUIRED` session and the failure code of a `FAILED` one. `PLACING` means the place-order outcome is unknown. |
+| Tool | Input | Annotations | Authority | Description |
+| --- | --- | --- | --- | --- |
+| `get_checkout_session` | `sessionId` (string, required): the checkout session id, for example `sess-3f9c1a2b4d5e`; 1 to 128 characters | `readOnlyHint: true`, `idempotentHint: true`, `openWorldHint: false` | L1 | Read a checkout session by id: its state, the cart and shopper references, the numbered lines and shipment groups, the binding total and currency, when the price quote expires, the payment authorization id, the placed order id, the re-quoted offers of a `REQUOTE_REQUIRED` session and the failure code of a `FAILED` one. `PLACING` means the place-order outcome is unknown. |
 
 The tool takes no other field and `additionalProperties` is false. There is no
 write tool, no list tool and no search tool.
+
+### Authority level
+
+Every tool declares one Agentic Standard v2 (AS-1) authority level in its
+`tools/list` `_meta` under `com.warehouse/authority`
+([ADR 0012](/docs/adr/0012-agent-authority-levels)): L1 read, L2 recommend, L3
+write. `get_checkout_session` is **L1**, so its `tools/list` entry carries
+`"_meta":{"com.warehouse/authority":"L1"}`. The level is a declaration, not
+access control. `TestEveryAgentToolDeclaresAuthority` fails the build when a
+tool has no level, an unknown one, or a read level on a write, and
+`testdata/tool_registry.golden.json` pins it.
 
 ### Output
 
@@ -93,6 +104,7 @@ replaying it.
 
 ## A2A, the sibling surface
 
-`cmd/a2a` exposes the same read as one skill, `checkout_session_status`; see the
+`cmd/a2a` exposes the same read as one skill, `checkout_session_status`
+(tagged `authority:L1`); see the
 [API overview](/docs/api-reference#endpoints) and
 [ADR 0007](/docs/adr/0007-a2a-inbound-adapter).

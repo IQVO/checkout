@@ -30,7 +30,7 @@ with the five sibling services replaced by throwaway stand-ins (see
 | lefthook | optional | `lefthook install` wires `fmt-check vet lint` at pre-commit and `make check` at pre-push |
 
 The fleet runs **one** Kafka broker, reachable at `localhost:9092` from the
-kind cluster; the docker-compose Kafka is retired. This repository has no
+k3s cluster; the docker-compose Kafka is retired. This repository has no
 compose file. The service needs Postgres **and** Kafka to boot and to be
 ready; there is no mode without them.
 

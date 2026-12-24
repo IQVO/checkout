@@ -124,6 +124,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 			"of a FAILED one. PLACING means the place-order outcome is unknown. Read-only; an unknown or malformed session id fails " +
 			"with not-found.",
 		Annotations: readOnly,
+		Meta:        authorityMeta(authorityL1),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sessionIDInput) (*mcp.CallToolResult, sessionView, error) {
 		out, err := d.getCheckoutSession(ctx, in)
 		return nil, out, err

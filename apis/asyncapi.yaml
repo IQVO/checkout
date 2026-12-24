@@ -240,7 +240,8 @@ components:
       summary: The session failed.
       description: '`type` = `com.retailnetwork.storefront.checkout.checkoutsession.CheckoutFailed`; subject and key = the sessionId. Raised by
         RecordFailure: the place-order step answered 400/422 (code `place-order-rejected`, a contract bug, alert) or the in-doubt placement was
-        given up at 22 h (code `placement-unresolved`). The authorization void is owed. Analytics only.'
+        given up at 22 h (code `placement-unresolved`), or a definitive requote broke customer-ordering''s contract (code
+        `upstream-invalid-requote`, alert, ADR 0013). The authorization void is owed. Analytics only.'
       contentType: application/cloudevents+json
       tags:
       - name: checkoutsession

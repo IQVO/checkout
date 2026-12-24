@@ -110,7 +110,7 @@ Real PostgreSQL and Kafka only (`DATABASE_URL`, `KAFKA_BROKERS` and the five
 sibling base URLs are mandatory; a boot error names the missing variable).
 Migrations run automatically at boot (bounded retry via `internal/bootretry`).
 There is no compose file in this repo — point `DATABASE_URL` and
-`KAFKA_BROKERS` at any Postgres/Kafka (the fleet's `warehouse-infra` kind
+`KAFKA_BROKERS` at any Postgres/Kafka (the fleet's `warehouse-infra` k3s
 cluster or the integration tests' testcontainers both work).
 
 ```sh
@@ -277,7 +277,9 @@ from the MCP tool `get_checkout_session`): send
 `{"skill":"checkout_session_status","arguments":{"sessionId":"sess-..."}}` as
 a data part. Rejections come back in-band as RFC 7807-style problems
 (404/400/500), never as JSON-RPC errors. Opening and confirming a session stay
-on REST (they move money). No auth (fleet decision of 2026-09-11).
+on REST (they move money). No auth (fleet decision of 2026-09-11). Both agent
+surfaces declare an AS-1 authority level (ADR 0012): the MCP tool carries
+`_meta` `com.warehouse/authority: L1`, the skill the tag `authority:L1`.
 
 - Layout: `cmd/a2a/` (composition root), `internal/adapters/inbound/a2a/` (server, skills, mapping).
 - Endpoints: JSON-RPC at `/` and `/a2a`, card at `/.well-known/agent-card.json`, `/healthz`.
@@ -292,7 +294,7 @@ make check-fast  # fmt-check, vet, arch-test (+ tests of changed packages)
 make check       # fmt-check, vet, build, lint, test
 make check-all   # check + coverage (90% gate over domain+application) + arch-test + bdd
 make integration # testcontainers Postgres/Kafka — needs only Docker
-make mutation    # gremlins over ./internal/domain
+make mutation    # gremlins once per ./internal/domain/*/ package (CI mutation-fast)
 make vuln        # govulncheck ./...
 ```
 
@@ -313,7 +315,7 @@ make coverage                              # domain+application coverage, CI gat
 go test -tags=integration ./...            # testcontainers Postgres/Kafka (Docker only)
 go test ./internal/bdd -run TestFeatures -v # godog/BDD over the real HTTP API
 go test ./internal/architecture/... -v     # architecture fitness tests (arch-go)
-gremlins unleash ./internal/domain         # mutation, thresholds in .gremlins.yaml
+gremlins unleash ./internal/domain/<pkg>   # mutation of one package (make mutation loops them), thresholds in .gremlins.yaml
 ```
 
 CI (`.github/workflows/ci.yml`) runs `lint`, `guide-lint`, `complexity`,
@@ -328,11 +330,13 @@ publish) run only on pushes to `main`, after every other job is green.
 
 ## Architecture Decision Records
 
-[`docs/adr/`](docs/adr/index.md) — 9 ADRs (0001 bounded context, 0002 assumptions,
+[`docs/adr/`](docs/adr/index.md) — 12 ADRs (0001 bounded context, 0002 assumptions,
 0003 synchronous contracts and the anti-corruption layer, 0004 CloudEvents
 envelope and type catalogue, 0005 MCP server, 0006 fleet observability
 standard, 0007 A2A inbound adapter, 0008 requoted delivery dates in the
-destination's time zone, 0009 fleet REST API guideline).
+destination's time zone, 0009 fleet REST API guideline, 0010 consolidated tier
+and capacity band, 0011 problem-type replay classes, 0012 agent authority
+levels).
 
 ## License
 

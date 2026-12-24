@@ -81,6 +81,16 @@ func registerOrderingGivens(sc *godog.ScenarioContext, w *world) {
 		}}}})
 		return nil
 	})
+	sc.Step(`^customer-ordering answers a definitive 409 requoting offer "([^"]*)" (without expiresAt|with an unknown tier)$`, func(offer, defect string) error {
+		o := cs.RequotedOffer{OfferID: offer, GroupNo: 1, Tier: cs.TierSameDay, DeliverByEarliest: "2026-10-26", DeliverByLatest: "2026-10-27", ExpiresAt: t0.Add(time.Hour)}
+		if defect == "without expiresAt" {
+			o.ExpiresAt = time.Time{}
+		} else {
+			o.Tier = "OVERNIGHT_DRONE"
+		}
+		w.placer.Script = append(w.placer.Script, memory.PlaceStep{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRequote, Offers: []cs.RequotedOffer{o}}})
+		return nil
+	})
 	sc.Step(`^customer-ordering rejects the request with 422$`, func() error {
 		w.placer.Script = append(w.placer.Script, memory.PlaceStep{Outcome: exchange.PlaceOutcome{Kind: exchange.OutcomeRejected, Detail: "422 line-without-promise"}})
 		return nil

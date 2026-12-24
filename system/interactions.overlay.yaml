@@ -1,0 +1,516 @@
+# Interactions of checkout (STANDARD.md Part B): every call this context
+# MAKES (technology + operation + business) and every event it consumes.
+#
+# Outbound REST (CLAUDE.md of checkout, decisions H1-H5): OpenSession reads the
+# cart (shopping-cart), checks each offer (delivery-promise) and issues the
+# binding price quote (pricing); ConfirmSession authorizes the payment
+# (customer-payments), places the order (customer-ordering) and voids on a
+# definitive rejection. The schedulers re-drive the same calls. The MCP server
+# and A2A agent expose no write, so none triggers an interaction.
+# Subscriptions: NONE. Checkout consumes no Kafka topic.
+# Published: CheckoutCompleted on retailnetwork.checkout.events; the six other
+# types on retailnetwork.checkout.analytics, through the transactional outbox.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  # --- OpenSession
+
+  - id: open-session-call-getCart
+    technology: rest
+    operation:
+      asset: shopping-cart/openapi
+      id: getCart
+      effect: read
+      rest: { method: GET, path: "/carts/{cartId}" }
+    business:
+      capability: checkout.session
+      process: checkout-session-opening
+      useCase: OpenSession
+      triggers:
+        - { kind: api, via: rest, ref: openCheckoutSession, actor: "human:shopper" }
+      purpose: Read the cart snapshot the session prices and freezes.
+      criticality: blocking
+      onFailure: the session is not opened and the shopper retries
+
+  - id: open-session-call-getDeliveryOffer
+    technology: rest
+    operation:
+      asset: delivery-promise/openapi
+      id: getDeliveryOffer
+      effect: read
+      rest: { method: GET, path: "/delivery-offers/{offerId}" }
+    business:
+      capability: checkout.session
+      process: checkout-session-opening
+      useCase: OpenSession
+      triggers:
+        - { kind: api, via: rest, ref: openCheckoutSession, actor: "human:shopper" }
+      purpose: Check that every selected delivery offer is still QUOTED with margin before opening.
+      criticality: blocking
+      onFailure: the session is not opened; no state changes (decision H3)
+
+  - id: open-session-call-issuePriceQuote
+    technology: rest
+    operation:
+      asset: pricing/openapi
+      id: issuePriceQuote
+      effect: write
+      rest: { method: POST, path: "/price-quotes" }
+    business:
+      capability: checkout.session
+      process: checkout-session-opening
+      useCase: OpenSession
+      triggers:
+        - { kind: api, via: rest, ref: openCheckoutSession, actor: "human:shopper" }
+      purpose: Issue the binding price quote the shopper pays.
+      criticality: blocking
+      onFailure: the session is not opened and the shopper retries
+
+  - id: open-session-publish-Opened
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutOpened }
+    business:
+      capability: checkout.session
+      process: checkout-session-opening
+      useCase: OpenSession
+      triggers:
+        - { kind: api, via: rest, ref: openCheckoutSession, actor: "human:shopper" }
+      purpose: Analytics fact that a checkout session was opened for a cart.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ConfirmSession
+
+  - id: confirm-session-call-authorizePayment
+    technology: rest
+    operation:
+      asset: customer-payments/openapi
+      id: authorizePayment
+      effect: write
+      rest: { method: POST, path: "/payment-authorizations" }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Authorize the quote total of the session with the shopper payment token (key sessionId:auth:attempt).
+      criticality: blocking
+      onFailure: the session stays AUTHORIZING and is resolved by the stuck-authorization sweep
+
+  # --- ResolveStuckAuthorizations
+
+  - id: resolve-stuck-authorizations-call-authorizePayment
+    technology: rest
+    operation:
+      asset: customer-payments/openapi
+      id: authorizePayment
+      effect: write
+      rest: { method: POST, path: "/payment-authorizations" }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Authorize the quote total of the session with the shopper payment token (key sessionId:auth:attempt).
+      criticality: blocking
+      onFailure: the session stays AUTHORIZING and the next sweep retries with the same key
+
+  # --- ConfirmSession: place order and void
+
+  - id: confirm-session-call-placeOrder
+    technology: rest
+    operation:
+      asset: customer-ordering/openapi
+      id: placeOrder
+      effect: write
+      rest: { method: POST, path: "/checkout" }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Place the order with the stored request (Idempotency-Key = sessionId).
+      criticality: blocking
+      onFailure: the outcome is unknown, the session stays PLACING and the in-doubt sweep re-sends the same request
+
+  # --- ResolveStuckAuthorizations: place order and void
+
+  - id: resolve-stuck-authorizations-call-placeOrder
+    technology: rest
+    operation:
+      asset: customer-ordering/openapi
+      id: placeOrder
+      effect: write
+      rest: { method: POST, path: "/checkout" }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Place the order with the stored request (Idempotency-Key = sessionId).
+      criticality: blocking
+      onFailure: the outcome is unknown, the session stays PLACING and the in-doubt sweep re-sends the same request
+
+  # --- ResolveInDoubtPlacements: place order and void
+
+  - id: resolve-in-doubt-placements-call-placeOrder
+    technology: rest
+    operation:
+      asset: customer-ordering/openapi
+      id: placeOrder
+      effect: write
+      rest: { method: POST, path: "/checkout" }
+    business:
+      capability: checkout.session
+      process: in-doubt-placement-resolution
+      useCase: ResolveInDoubtPlacements
+      triggers:
+        - { kind: schedule, ref: ResolveInDoubtPlacements, actor: system }
+      purpose: Place the order with the stored request (Idempotency-Key = sessionId).
+      criticality: blocking
+      onFailure: the outcome is unknown, the session stays PLACING and the in-doubt sweep re-sends the same request
+
+  - id: confirm-session-call-voidPaymentAuthorization
+    technology: rest
+    operation:
+      asset: customer-payments/openapi
+      id: voidPaymentAuthorization
+      effect: write
+      rest: { method: POST, path: "/payment-authorizations/{authorizationId}/voids" }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Void the authorization the session owes after a definitive rejection or a mismatch (key sessionId:void).
+      criticality: best-effort
+      onFailure: the debt stays on the session and RetryOwedVoids tries again every minute (decision H5)
+
+  - id: resolve-stuck-authorizations-call-voidPaymentAuthorization
+    technology: rest
+    operation:
+      asset: customer-payments/openapi
+      id: voidPaymentAuthorization
+      effect: write
+      rest: { method: POST, path: "/payment-authorizations/{authorizationId}/voids" }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Void the authorization the session owes after a definitive rejection or a mismatch (key sessionId:void).
+      criticality: best-effort
+      onFailure: the debt stays on the session and RetryOwedVoids tries again every minute (decision H5)
+
+  - id: resolve-in-doubt-placements-call-voidPaymentAuthorization
+    technology: rest
+    operation:
+      asset: customer-payments/openapi
+      id: voidPaymentAuthorization
+      effect: write
+      rest: { method: POST, path: "/payment-authorizations/{authorizationId}/voids" }
+    business:
+      capability: checkout.session
+      process: in-doubt-placement-resolution
+      useCase: ResolveInDoubtPlacements
+      triggers:
+        - { kind: schedule, ref: ResolveInDoubtPlacements, actor: system }
+      purpose: Void the authorization the session owes after a definitive rejection or a mismatch (key sessionId:void).
+      criticality: best-effort
+      onFailure: the debt stays on the session and RetryOwedVoids tries again every minute (decision H5)
+
+  - id: retry-owed-voids-call-voidPaymentAuthorization
+    technology: rest
+    operation:
+      asset: customer-payments/openapi
+      id: voidPaymentAuthorization
+      effect: write
+      rest: { method: POST, path: "/payment-authorizations/{authorizationId}/voids" }
+    business:
+      capability: checkout.session
+      process: owed-void-retry
+      useCase: RetryOwedVoids
+      triggers:
+        - { kind: schedule, ref: RetryOwedVoids, actor: system }
+      purpose: Void the authorization the session owes after a definitive rejection or a mismatch (key sessionId:void).
+      criticality: best-effort
+      onFailure: the debt stays on the session and RetryOwedVoids tries again every minute (decision H5)
+
+  # --- CheckoutCompleted
+
+  - id: confirm-session-publish-Completed
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutEvents
+      effect: write
+      event: { channel: retailnetwork.checkout.events, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutCompleted }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Announce that the order was placed for the session, so shopping-cart and customer-payments can act.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-stuck-authorizations-publish-Completed
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutEvents
+      effect: write
+      event: { channel: retailnetwork.checkout.events, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutCompleted }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Announce that the order was placed for the session, so shopping-cart and customer-payments can act.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-in-doubt-placements-publish-Completed
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutEvents
+      effect: write
+      event: { channel: retailnetwork.checkout.events, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutCompleted }
+    business:
+      capability: checkout.session
+      process: in-doubt-placement-resolution
+      useCase: ResolveInDoubtPlacements
+      triggers:
+        - { kind: schedule, ref: ResolveInDoubtPlacements, actor: system }
+      purpose: Announce that the order was placed for the session, so shopping-cart and customer-payments can act.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CheckoutDeclined
+
+  - id: confirm-session-publish-Declined
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutDeclined }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Analytics fact that the payment was declined and the session can be retried.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-stuck-authorizations-publish-Declined
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutDeclined }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Analytics fact that the payment was declined and the session can be retried.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CheckoutRequoteRequired
+
+  - id: confirm-session-publish-RequoteRequired
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutRequoteRequired }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Analytics fact that the order was refused for stale offers and a re-quote is required.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-stuck-authorizations-publish-RequoteRequired
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutRequoteRequired }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Analytics fact that the order was refused for stale offers and a re-quote is required.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-in-doubt-placements-publish-RequoteRequired
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutRequoteRequired }
+    business:
+      capability: checkout.session
+      process: in-doubt-placement-resolution
+      useCase: ResolveInDoubtPlacements
+      triggers:
+        - { kind: schedule, ref: ResolveInDoubtPlacements, actor: system }
+      purpose: Analytics fact that the order was refused for stale offers and a re-quote is required.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CheckoutFailed
+
+  - id: confirm-session-publish-Failed
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutFailed }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Analytics fact that the session failed (order rejected or placement unresolved).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-stuck-authorizations-publish-Failed
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutFailed }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Analytics fact that the session failed (order rejected or placement unresolved).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-in-doubt-placements-publish-Failed
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutFailed }
+    business:
+      capability: checkout.session
+      process: in-doubt-placement-resolution
+      useCase: ResolveInDoubtPlacements
+      triggers:
+        - { kind: schedule, ref: ResolveInDoubtPlacements, actor: system }
+      purpose: Analytics fact that the session failed (order rejected or placement unresolved).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CheckoutPlacementInDoubt
+
+  - id: confirm-session-publish-PlacementInDoubt
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutPlacementInDoubt }
+    business:
+      capability: checkout.session
+      process: checkout-confirmation
+      useCase: ConfirmSession
+      triggers:
+        - { kind: api, via: rest, ref: confirmCheckoutSession, actor: "human:shopper" }
+      purpose: Analytics fact that the place-order outcome is unknown and the session awaits the in-doubt sweep.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-stuck-authorizations-publish-PlacementInDoubt
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutPlacementInDoubt }
+    business:
+      capability: checkout.session
+      process: stuck-authorization-resolution
+      useCase: ResolveStuckAuthorizations
+      triggers:
+        - { kind: schedule, ref: ResolveStuckAuthorizations, actor: system }
+      purpose: Analytics fact that the place-order outcome is unknown and the session awaits the in-doubt sweep.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: resolve-in-doubt-placements-publish-PlacementInDoubt
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutPlacementInDoubt }
+    business:
+      capability: checkout.session
+      process: in-doubt-placement-resolution
+      useCase: ResolveInDoubtPlacements
+      triggers:
+        - { kind: schedule, ref: ResolveInDoubtPlacements, actor: system }
+      purpose: Analytics fact that the place-order outcome is unknown and the session awaits the in-doubt sweep.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CheckoutSessionExpired
+
+  - id: expire-on-quote-expiry-publish-SessionExpired
+    technology: event.publish
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutAnalytics
+      effect: write
+      event: { channel: retailnetwork.checkout.analytics, type: com.retailnetwork.storefront.checkout.checkoutsession.CheckoutSessionExpired }
+    business:
+      capability: checkout.session
+      process: quote-expiry
+      useCase: ExpireOnQuoteExpiry
+      triggers:
+        - { kind: schedule, ref: ExpireOnQuoteExpiry, actor: system }
+      purpose: Analytics fact that an OPEN or DECLINED session expired with its price quote.
+      criticality: best-effort
+      onFailure: outbox-retry

@@ -118,7 +118,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: delivery-promise unreachable or timed out (delivery-promise-unavailable). Retry with the same Idempotency-Key.
+          description: >-
+            delivery-promise unreachable or timed out (delivery-promise-unavailable)
+            after the gateway's bounded retries or the checkout-wide budget
+            (DELIVERY_PROMISE_BUDGET). There is no fallback promise. Retry with the
+            same Idempotency-Key, after Retry-After seconds.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying with the same Idempotency-Key.
+              schema:
+                type: integer
+                minimum: 0
           content:
             application/problem+json:
               schema:
@@ -312,6 +322,7 @@ paths:
     post:
       tags: [Shoppers]
       operationId: registerShopper
+      x-no-event-reason: "Writes the shopper read model only; the context publishes order events, not shopper lifecycle events."
       summary: Register a synthetic shopper
       description: >-
         RegisterShopper. The email is unique, compared case-insensitively;
@@ -373,6 +384,7 @@ paths:
     post:
       tags: [Shoppers]
       operationId: addSavedAddress
+      x-no-event-reason: "Edits the shopper's saved addresses only; no domain event is published for profile data."
       summary: Save an address on a shopper
       description: >-
         AddSavedAddress. The addressId derives from the Idempotency-Key, so a
@@ -446,6 +458,7 @@ paths:
     put:
       tags: [Operations]
       operationId: putNotificationPolicy
+      x-no-event-reason: "Stores the shopper's notice preference only; the decision is published later as ShopperNoticeDecided when an order notice is decided."
       summary: Publish the next version of the notification policy (whole document)
       description: >-
         Whole-document PUT (ADR 0017): the body carries one row per family.
@@ -1172,7 +1185,7 @@ components:
           $ref: '#/components/schemas/TimeZone'
         atRiskReason:
           type: string
-          description: From PromiseAtRisk.
+          description: From PromiseAtRisk; removed by PromiseRiskCleared (ADR 0021).
         unsourceableReason:
           type: string
           description: From FulfillmentUnsourceable.

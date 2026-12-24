@@ -11,6 +11,8 @@ references, never PII and never card data. It ships three binaries:
 `cmd/api` (REST + outbox relay + the clock-driven saga policies), `cmd/mcp`
 (read-only MCP, `:8090`) and `cmd/a2a` (read-only A2A, `:8093`). No `web/`.
 
+Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0012).
+
 ## Hard rules (each one cost an incident or is fitness-tested)
 
 1. **Hexagonal dependency rule.** `internal/domain` depends on nothing internal
@@ -44,10 +46,15 @@ references, never PII and never card data. It ships three binaries:
    `ResolveInDoubtPlacements` replays the stored, PII-free placement body byte
    for byte with the same `Idempotency-Key` (alert at 20 h, void at 22 h,
    inside the network's 24 h idempotency window). Never re-render the body.
+   A definitive requote whose offer breaks the network's contract is NOT
+   in doubt: FAILED `upstream-invalid-requote`, void, alert, confirm 502
+   `upstream-invalid-answer` (ADR 0013). A policy sweep never stops on one
+   session: log, count `checkout.policy.step.failures`, go on.
 6. **Every POST is behind `RequireIdempotencyKey`** (ADR 0009): a global
    1-128 printable-ASCII key; same key + fingerprint replays with
    `Idempotency-Replayed: true`, another fingerprint is 409
-   `idempotency-key-reused`; 5xx answers are never stored. Keys sent to
+   `idempotency-key-reused`; 5xx answers are never stored (the 502
+   `upstream-invalid-answer` included: a same-key retry answers 409 `session-closed`). Keys sent to
    siblings stay within 128 characters. Errors are RFC 9457 problems
    `/problems/<slug>`.
 7. **Real Postgres and Kafka only.** `cmd/api` refuses to boot without
