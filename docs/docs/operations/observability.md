@@ -9,7 +9,8 @@ description: Every metric, span, log field and alert code Checkout emits, the ex
 # Observability
 
 Logs, metrics and traces follow the fleet observability standard
-([ADR 0006](/docs/adr/0006-fleet-observability-standard)): JSON logs on stdout
+([ADR 0006](/docs/adr/0006-fleet-observability-standard),
+[ADR 0014](/docs/adr/0014-fleet-observability-standard-v2)): JSON logs on stdout
 (shipped by the cluster's log agent to Loki), OTLP/gRPC metrics and traces to
 the Collector (Prometheus and Jaeger behind it). Export never blocks: the gRPC
 exporters connect lazily and no blocking dial is set, so a Collector that is
@@ -40,6 +41,9 @@ baggage.
 | `checkout.sessions.confirmed` | counter (int64) | `{session}` | `outcome`, `reason` (set only when there is one) | `cmd/api`, one increment per ConfirmSession attempt (`internal/adapters/outbound/telemetry/session_metrics.go`, meter `github.com/IQVO/checkout`) |
 | `checkout.policy.step.failures` | counter (int64) | `{session}` | `policy` (`resolve-in-doubt-placements`, `resolve-stuck-authorizations`, `expire-on-quote-expiry`, `purge-stored-placements`) | `cmd/api`, one increment per session a scheduled policy could not settle on a pass; the sweep goes on with the next session (ADR 0013). A WARN `a policy could not settle a session; the sweep goes on` carries the sessionId and error |
 | `http.server.request.duration` | histogram (float64) | `s` | HTTP method, route pattern and status, as set by otelchi's metric middleware | all three binaries (`otelchimetric`); buckets 5 ms to 10 s. Prometheus exposes it as `http_server_request_duration_seconds_*`. |
+| `http.server.active_requests` | up-down counter | `{request}` | HTTP method, route | all three binaries (`otelchimetric`) |
+| `pgxpool.*` | gauges and counters | various | pool | every Postgres pool (`otelpgx.RecordStats`) |
+| `http.client.request.duration` and body sizes | histogram | `s`, `By` | method, server, status | `cmd/api`, sibling calls (`otelhttp`) |
 | Go runtime (`go.*` / `runtime.go.*`) | gauges and counters | various | none | OTel Go runtime instrumentation (goroutines, heap, GC) |
 
 `outcome` is one of `completed`, `declined`, `requote-required`, `failed`,
@@ -71,17 +75,22 @@ There is no gauge for outbox depth or session-state counts: use the SQL in the
   The request logger runs inside the span, so its record carries `trace_id`
   and `span_id`.
 - **`a2a.skill <skill>`** (`internal/adapters/inbound/a2a/skills.go`): one
-  span per skill call in `cmd/a2a`, attribute `a2a.skill`; status Error with
-  the problem detail when the skill answers a problem.
-- The outbound HTTP calls to the five siblings use a plain `net/http` client
-  without OpenTelemetry instrumentation, so they are not child spans and the
-  siblings do not receive a `traceparent`.
+  span per skill call in `cmd/a2a`, attribute `a2a.skill`; an unadvertised id is
+  `unknown`; a problem answer records the problem title and sets status Error.
+- **`mcp.tool get_checkout_session`**: one span per MCP tool call, errors
+  recorded.
+- **Sibling calls**: an `otelhttp` client span per call, and the sibling receives
+  `traceparent`.
+- **SQL**: `otelpgx` child spans with the statement text, never bound values.
 - **Trace to Kafka.** `traceparent` and `tracestate` of the active span are
   stamped into the outbox row's headers inside the same transaction
   (`internal/adapters/outbound/postgres/outbox_trace.go`), and the relay
   publishes them as ordinary Kafka headers; a consumer can parent its span on
   the request that caused the event.
-- The MCP adapter has no span of its own beyond the HTTP server span.
+- **`kafka.publish <topic>`**: one producer span per relayed message, child of
+  the context stored with the row; a failed write is recorded on it.
+- The scheduled policies start no span of their own, so their sibling calls are
+  root traces and their SQL is not traced.
 
 ## Logs
 

@@ -53,7 +53,7 @@ internal/
     outbox/                 transactional outbox
     views/                  read views
   adapters/
-    inbound/                http (chi), mcp, a2a, requestlog, scheduler
+    inbound/                http (chi), mcp, a2a, scheduler
     outbound/               postgres, kafka, outbox relay, telemetry, httpx, the five
                             sibling anti-corruption clients (shoppingcart, pricing,
                             customerpayments, customerordering, deliverypromise —

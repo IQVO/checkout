@@ -27,3 +27,4 @@ immutable; a changed decision gets a new ADR that supersedes the old one. The
 | [0011](/docs/adr/0011-every-problem-type-has-a-replay-class) | Every problem type has a replay class; a retryable refusal is not stored | Accepted (2026-11-19). Supersedes one sentence of ADR 0009 item 2. |
 | [0012](/docs/adr/0012-agent-authority-levels) | Agent authority levels on every MCP tool and A2A skill (AS-1) | Accepted (2026-12-06). Both surfaces L1; no L2/L3. |
 | [0013](/docs/adr/0013-a-malformed-final-requote-fails-the-placement) | A malformed final requote fails the placement; a policy sweep never stops on one session | Accepted (2026-12-19). Amends ADR 0011 (one FINAL 5xx). |
+| [0014](/docs/adr/0014-fleet-observability-standard-v2) | Fleet observability standard v2 | Accepted (2026-12-25). Extends ADR 0006. |

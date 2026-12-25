@@ -38,8 +38,8 @@ Every client is `internal/adapters/outbound/<name>` over the shared
 application/json, application/problem+json`, and the `Idempotency-Key` when the
 call has one). Timeouts: `SIBLING_TIMEOUT` (default 5 s) for four of them,
 `CUSTOMER_ORDERING_TIMEOUT` (default 15 s) for the place-order call. There is no
-retry inside a call, no circuit breaker and no `traceparent` on these requests;
-retrying is the job of the saga policies.
+retry inside a call and no circuit breaker; retrying is the job of the saga
+policies. Each call is a client span and carries `traceparent`.
 
 | Sibling | Call | Idempotency-Key | Failure behaviour in checkout |
 | --- | --- | --- | --- |

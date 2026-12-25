@@ -1,6 +1,7 @@
 package customerordering
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -29,7 +30,7 @@ func newZones(logger *slog.Logger) *zones {
 }
 
 // location returns the zone named name, or UTC when it cannot be used.
-func (z *zones) location(name string) *time.Location {
+func (z *zones) location(ctx context.Context, name string) *time.Location {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	if loc, ok := z.known[name]; ok {
@@ -40,7 +41,7 @@ func (z *zones) location(name string) *time.Location {
 		return loc
 	}
 	if reason != "" {
-		z.logger.Warn("requoted offer time zone unusable; delivery dates fall back to UTC",
+		z.logger.WarnContext(ctx, "requoted offer time zone unusable; delivery dates fall back to UTC",
 			"timeZone", sanitizeLog(name), "reason", sanitizeLog(reason))
 	}
 	z.known[name] = loc

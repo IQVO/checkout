@@ -127,6 +127,11 @@ const sidebars: SidebarsConfig = {
           label: '0009 Adopt the fleet REST API guideline',
           href: '/docs/adr/0009-adopt-the-fleet-rest-api-guideline',
         },
+        {
+          type: 'link',
+          label: '0014 Fleet observability standard v2',
+          href: '/docs/adr/0014-fleet-observability-standard-v2',
+        },
       ],
     },
   ],

@@ -93,7 +93,7 @@ func (g *Gateway) Place(ctx context.Context, sessionID string, body []byte) (exc
 	case resp.OK():
 		return placed(resp.Body)
 	case resp.Status == http.StatusConflict && definitiveConflicts[resp.Slug()]:
-		return g.requote(resp.Body)
+		return g.requote(ctx, resp.Body)
 	case resp.Status == http.StatusBadRequest || resp.Status == http.StatusUnprocessableEntity:
 		return exchange.PlaceOutcome{Kind: exchange.OutcomeRejected, Detail: fmt.Sprintf("%d %s: %s", resp.Status, resp.Slug(), resp.Detail())}, nil
 	}
@@ -112,14 +112,14 @@ func placed(payload []byte) (exchange.PlaceOutcome, error) {
 // is a span of instants; the shopper reads it as days of the DESTINATION's
 // calendar, so each bound is formatted in the offer's timeZone (UTC when it
 // is absent or unusable, ADR 0008).
-func (g *Gateway) requote(payload []byte) (exchange.PlaceOutcome, error) {
+func (g *Gateway) requote(ctx context.Context, payload []byte) (exchange.PlaceOutcome, error) {
 	var c conflictDTO
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return exchange.PlaceOutcome{}, fmt.Errorf("%w: undecodable conflict: %w", ports.ErrOrderingUnavailable, err)
 	}
 	out := exchange.PlaceOutcome{Kind: exchange.OutcomeRequote}
 	for _, o := range c.RequotedOffers {
-		loc := g.zones.location(o.TimeZone)
+		loc := g.zones.location(ctx, o.TimeZone)
 		out.Offers = append(out.Offers, cs.RequotedOffer{
 			OfferID: o.OfferID, GroupNo: o.GroupNo, Tier: cs.Tier(o.Tier),
 			DeliverByEarliest: o.DeliverByEarliest.In(loc).Format(time.DateOnly), DeliverByLatest: o.DeliverByLatest.In(loc).Format(time.DateOnly),

@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // DefaultTimeout bounds one call; a slower sibling is unavailable.
@@ -28,12 +30,16 @@ type Client struct {
 }
 
 // New builds a Client for the base URL (no trailing slash needed). A nil
-// client gets one with DefaultTimeout.
+// client gets one with DefaultTimeout. The client's transport is wrapped by
+// otelhttp on a copy (the caller's client is shared and stays untouched), so
+// every sibling call is a client span and carries the W3C traceparent.
 func New(baseURL string, client *http.Client) *Client {
 	if client == nil {
 		client = &http.Client{Timeout: DefaultTimeout}
 	}
-	return &Client{base: strings.TrimRight(baseURL, "/"), http: client}
+	traced := *client
+	traced.Transport = otelhttp.NewTransport(client.Transport)
+	return &Client{base: strings.TrimRight(baseURL, "/"), http: &traced}
 }
 
 // Response is a fully read answer.
