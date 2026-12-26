@@ -60,16 +60,28 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 		return reply(ec, envelope{Skill: "", Problem: problem}, problem.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	name := spanSkillName(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+name)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
+	span.SetAttributes(attribute.String("a2a.skill", name))
 
 	dto, problem := run(ctx, deps, req)
 	if problem != nil {
-		span.SetStatus(codes.Error, problem.Detail)
+		// The title, not the detail: a detail may echo caller-chosen text.
+		span.RecordError(errors.New(problem.Title))
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
+}
+
+// spanSkillName keeps the span name's cardinality bounded: the skill id is
+// chosen by the caller, so anything not advertised is reported as "unknown".
+func spanSkillName(skill string) string {
+	if skill == skillCheckoutSessionStatus {
+		return skill
+	}
+	return "unknown"
 }
 
 // run dispatches one validated request to its skill.

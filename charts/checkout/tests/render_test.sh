@@ -299,4 +299,18 @@ done
 [[ "$(grep -c '^kind: Deployment' <<<"$together")" == 3 ]] || fail "the full render must carry the api, mcp and a2a Deployments"
 [[ "$(grep -c '^kind: Service$' <<<"$together")" == 3 ]] || fail "the full render must carry the api, mcp and a2a Services"
 
+# --- observability standard v2 (ADR 0014) -------------------------------------
+# Every component gets the OTLP endpoint, its own service name, the version and
+# the environment.
+obs_args=("${base[@]}" --set mcp.enabled=true --set a2a.enabled=true --set image.tag=9.9.9
+  --set environment=obs-test --set mcp.environment=obs-test --set a2a.environment=obs-test)
+for component in deployment:checkout mcp-deployment:checkout-mcp a2a-deployment:checkout-a2a; do
+  template="${component%%:*}.yaml"
+  rendered="$(helm template "$release" "$chart_dir" "${obs_args[@]}" --show-only "templates/$template")"
+  for kv in 'OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector.observability.svc.cluster.local:4317' \
+    "OTEL_SERVICE_NAME=${component##*:}" 'SERVICE_VERSION=9.9.9' 'ENVIRONMENT=obs-test'; do
+    [[ "$(env_value "$rendered" "${kv%%=*}")" == "${kv#*=}" ]] || fail "$template does not render $kv"
+  done
+done
+
 echo "PASS: checkout chart render assertions"
