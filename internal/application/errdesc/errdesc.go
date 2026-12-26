@@ -18,6 +18,15 @@ type sqlStater interface {
 	SQLState() string
 }
 
+// upstreamError is text another service sent: Error() keeps it for the caller,
+// Safe drops it.
+type upstreamError struct{ text string }
+
+func (e *upstreamError) Error() string { return e.text }
+
+// Upstream marks text taken from another service's response body.
+func Upstream(text string) error { return &upstreamError{text: text} }
+
 // Safe returns err's text with every value-quoting cause in its chain
 // (Postgres, JSON, time and number parsing, request URL query and userinfo)
 // replaced by a description of its kind. The wrapping context is kept.
@@ -31,6 +40,10 @@ func Safe(err error) string {
 		msg = strings.ReplaceAll(msg, cause.Error(), desc)
 	}
 
+	var upErr *upstreamError
+	if errors.As(err, &upErr) && upErr.text != "" {
+		replace(upErr, "upstream response text redacted")
+	}
 	var pgErr sqlStater
 	if errors.As(err, &pgErr) {
 		replace(pgErr, "postgres error (SQLSTATE "+pgErr.SQLState()+")")
@@ -55,7 +68,8 @@ func Safe(err error) string {
 	if errors.As(err, &urlErr) {
 		msg = strings.ReplaceAll(msg, strconv.Quote(urlErr.URL), strconv.Quote(bareURL(urlErr.URL)))
 	}
-	return msg
+	// Strip line breaks so error text cannot forge a log line (CWE-117).
+	return strings.ReplaceAll(strings.ReplaceAll(msg, "\r", ""), "\n", "")
 }
 
 // JSON describes a decode failure by kind and field or offset, never by value.

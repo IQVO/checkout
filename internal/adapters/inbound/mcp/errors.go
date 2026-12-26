@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	"github.com/IQVO/checkout/internal/application/ports"
 )
 
@@ -26,6 +28,6 @@ func mapError(ctx context.Context, err error) error {
 	if errors.Is(err, ports.ErrNotFound) {
 		return toolError("not-found", err.Error())
 	}
-	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return toolError("internal-error", "an unexpected internal error occurred")
 }

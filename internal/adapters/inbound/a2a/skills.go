@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"go.opentelemetry.io/otel"
@@ -197,6 +199,6 @@ func problemFromUseCase(ctx context.Context, err error) *problem {
 	if errors.Is(err, ports.ErrNotFound) {
 		return problemNotFound()
 	}
-	slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return &problem{Type: problemTypeBase + "internal-error", Title: "Internal server error", Detail: "an unexpected error occurred; see the server logs", Status: 500}
 }

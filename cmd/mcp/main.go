@@ -33,6 +33,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	inboundmcp "github.com/IQVO/checkout/internal/adapters/inbound/mcp"
 	"github.com/IQVO/checkout/internal/adapters/outbound/postgres"
 	"github.com/IQVO/checkout/internal/adapters/outbound/telemetry"
@@ -48,7 +50,7 @@ var errNoDatabase = errors.New("DATABASE_URL is required: this context runs on r
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }

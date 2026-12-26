@@ -91,7 +91,7 @@ func (g *Gateway) IssueQuote(ctx context.Context, key string, req exchange.Quote
 	case resp.OK():
 		return decode(resp.Body)
 	case resp.Status >= 400 && resp.Status < 500:
-		return cs.PriceQuote{}, fmt.Errorf("%w: status %d: %s", ports.ErrQuoteRejected, resp.Status, resp.Detail())
+		return cs.PriceQuote{}, fmt.Errorf("%w: status %d: %w", ports.ErrQuoteRejected, resp.Status, errdesc.Upstream(resp.Detail()))
 	}
 	return cs.PriceQuote{}, fmt.Errorf("%w: status %d", ports.ErrPricingUnavailable, resp.Status)
 }

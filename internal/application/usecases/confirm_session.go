@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/views"
 	"github.com/IQVO/checkout/internal/domain/checkoutsession"
@@ -44,7 +46,7 @@ func (d Deps) authorize(ctx context.Context, s *checkoutsession.CheckoutSession)
 	key := fmt.Sprintf("%s:auth:%d", s.ID(), s.AuthAttempt())
 	a, err := d.Payments.Authorize(ctx, key, authorizeRequest(s))
 	if err != nil {
-		d.warn(ctx, "authorization outcome unknown, the session stays AUTHORIZING", "sessionId", string(s.ID()), "error", err)
+		d.warn(ctx, "authorization outcome unknown, the session stays AUTHORIZING", "sessionId", string(s.ID()), "error", errdesc.Safe(err))
 		return views.Of(s), nil
 	}
 	if !a.Authorized {

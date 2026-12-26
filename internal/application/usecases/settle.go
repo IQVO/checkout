@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/views"
 	"github.com/IQVO/checkout/internal/domain/checkoutsession"
@@ -101,13 +103,13 @@ func (d Deps) settleVoid(ctx context.Context, id checkoutsession.ID) *checkoutse
 		return s
 	}
 	if err := d.Payments.Void(ctx, fmt.Sprintf("%s:void", id), s.VoidOwed().AuthorizationID); err != nil {
-		d.warn(ctx, "void failed, it stays owed", "sessionId", string(id), "error", err)
+		d.warn(ctx, "void failed, it stays owed", "sessionId", string(id), "error", errdesc.Safe(err))
 		return s
 	}
 	done, err := d.mutate(ctx, id, func(s *checkoutsession.CheckoutSession) error { return s.VoidCompleted(d.now()) })
 	if err != nil {
 		if !superseded(err) {
-			d.warn(ctx, "recording the void failed", "sessionId", string(id), "error", err)
+			d.warn(ctx, "recording the void failed", "sessionId", string(id), "error", errdesc.Safe(err))
 		}
 		return s
 	}
