@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/IQVO/checkout/internal/adapters/outbound/httpx"
+	"github.com/IQVO/checkout/internal/application/errdesc"
 	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/ports"
 )
@@ -77,7 +78,7 @@ func (g *Gateway) Authorize(ctx context.Context, key string, req exchange.Author
 func decode(payload []byte) (exchange.Authorization, error) {
 	var a authorization
 	if err := json.Unmarshal(payload, &a); err != nil {
-		return exchange.Authorization{}, fmt.Errorf("%w: undecodable response: %w", ports.ErrPaymentsUnavailable, err)
+		return exchange.Authorization{}, fmt.Errorf("%w: undecodable response: %s", ports.ErrPaymentsUnavailable, errdesc.JSON(err))
 	}
 	if a.State != "AUTHORIZED" {
 		return exchange.Authorization{ID: a.AuthorizationID, DeclineReason: "payment-" + strings.ToLower(a.State)}, nil

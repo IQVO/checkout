@@ -5,6 +5,10 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/IQVO/checkout/internal/application/ports"
 	"github.com/IQVO/checkout/internal/application/usecases"
@@ -25,6 +29,9 @@ type Deps struct {
 func NewDeps(sessions ports.SessionRepository) Deps {
 	return Deps{GetSession: &usecases.GetSession{Deps: usecases.Deps{Sessions: sessions}}}
 }
+
+// tracerName is the OTel instrumentation scope of the tool spans.
+const tracerName = "github.com/IQVO/checkout/internal/adapters/inbound/mcp"
 
 // maxSessionIDLength mirrors the REST adapter's {sessionId} guard: an id that
 // cannot name a session is a miss, never a server error.
@@ -126,7 +133,14 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Annotations: readOnly,
 		Meta:        authorityMeta(authorityL1),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sessionIDInput) (*mcp.CallToolResult, sessionView, error) {
+		ctx, span := otel.Tracer(tracerName).Start(ctx, "mcp.tool get_checkout_session",
+			trace.WithAttributes(attribute.String("mcp.tool.name", "get_checkout_session")))
+		defer span.End()
 		out, err := d.getCheckoutSession(ctx, in)
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
 		return nil, out, err
 	})
 }

@@ -70,15 +70,16 @@ var (
 	a2aPorts = map[string]bool{"SessionRepository": true, "ErrNotFound": true}
 	// a2aInternalImports are the only internal packages these sources may
 	// import. No outbox, kafka or sibling-gateway adapter, no other inbound
-	// adapter besides the request logger the router uses.
+	// adapter besides the observability chain the router uses.
 	a2aInternalImports = []string{
 		"/internal/adapters/inbound/a2a",
-		"/internal/adapters/inbound/requestlog",
+		"/internal/adapters/httpobs",
 		"/internal/adapters/outbound/postgres",
 		"/internal/adapters/outbound/telemetry",
 		"/internal/bootretry",
 		"/internal/application/ports",
 		"/internal/application/usecases",
+		"/internal/application/errdesc",
 		"/internal/application/views",
 		"/internal/domain/",
 	}

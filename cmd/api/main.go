@@ -48,6 +48,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	inboundhttp "github.com/IQVO/checkout/internal/adapters/inbound/http"
 	outboundkafka "github.com/IQVO/checkout/internal/adapters/outbound/kafka"
 	"github.com/IQVO/checkout/internal/adapters/outbound/telemetry"
@@ -66,7 +68,7 @@ const DefaultShutdownDrainDelay = 5 * time.Second
 
 func main() {
 	if err := run(context.Background()); err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }

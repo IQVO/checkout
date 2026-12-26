@@ -36,7 +36,7 @@ internal/
     outbox/            the outbox message and encoder contract
     views/             the read view of a session
   adapters/
-    inbound/           http (chi), mcp, a2a, requestlog, scheduler
+    inbound/           http (chi), mcp, a2a, scheduler
     outbound/          postgres (+pgtx), kafka, outbox (relay), telemetry, httpx, clock, ids, alerts,
                        and the five sibling clients shoppingcart, pricing, customerpayments,
                        customerordering (the ACL), deliverypromise; memory and repocontract (test support)

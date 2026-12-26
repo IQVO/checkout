@@ -11,6 +11,7 @@ import (
 	"net/url"
 
 	"github.com/IQVO/checkout/internal/adapters/outbound/httpx"
+	"github.com/IQVO/checkout/internal/application/errdesc"
 	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/ports"
 	cs "github.com/IQVO/checkout/internal/domain/checkoutsession"
@@ -74,7 +75,7 @@ func (g *Gateway) GetCart(ctx context.Context, cartID string) (exchange.Cart, er
 	}
 	var dto cartDTO
 	if err := json.Unmarshal(resp.Body, &dto); err != nil {
-		return exchange.Cart{}, fmt.Errorf("%w: undecodable response: %w", ports.ErrShoppingCartUnavailable, err)
+		return exchange.Cart{}, fmt.Errorf("%w: undecodable response: %s", ports.ErrShoppingCartUnavailable, errdesc.JSON(err))
 	}
 	return toCart(dto), nil
 }
