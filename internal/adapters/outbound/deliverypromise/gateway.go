@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/IQVO/checkout/internal/adapters/outbound/httpx"
+	"github.com/IQVO/checkout/internal/application/errdesc"
 	"github.com/IQVO/checkout/internal/application/ports"
 	cs "github.com/IQVO/checkout/internal/domain/checkoutsession"
 )
@@ -49,7 +50,7 @@ func (g *Gateway) GetOffer(ctx context.Context, offerID string) (cs.OfferStatus,
 	}
 	var dto offerDTO
 	if err := json.Unmarshal(resp.Body, &dto); err != nil {
-		return cs.OfferStatus{}, fmt.Errorf("%w: undecodable response: %w", ports.ErrDeliveryPromiseUnavailable, err)
+		return cs.OfferStatus{}, fmt.Errorf("%w: undecodable response: %s", ports.ErrDeliveryPromiseUnavailable, errdesc.JSON(err))
 	}
 	return cs.OfferStatus{OfferID: offerID, Quoted: dto.State == "QUOTED", ExpiresAt: dto.ExpiresAt.UTC()}, nil
 }

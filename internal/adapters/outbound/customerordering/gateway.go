@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/IQVO/checkout/internal/adapters/outbound/httpx"
+	"github.com/IQVO/checkout/internal/application/errdesc"
 	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/ports"
 	cs "github.com/IQVO/checkout/internal/domain/checkoutsession"
@@ -115,7 +116,7 @@ func placed(payload []byte) (exchange.PlaceOutcome, error) {
 func (g *Gateway) requote(ctx context.Context, payload []byte) (exchange.PlaceOutcome, error) {
 	var c conflictDTO
 	if err := json.Unmarshal(payload, &c); err != nil {
-		return exchange.PlaceOutcome{}, fmt.Errorf("%w: undecodable conflict: %w", ports.ErrOrderingUnavailable, err)
+		return exchange.PlaceOutcome{}, fmt.Errorf("%w: undecodable conflict: %s", ports.ErrOrderingUnavailable, errdesc.JSON(err))
 	}
 	out := exchange.PlaceOutcome{Kind: exchange.OutcomeRequote}
 	for _, o := range c.RequotedOffers {

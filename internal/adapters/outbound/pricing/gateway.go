@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/IQVO/checkout/internal/adapters/outbound/httpx"
+	"github.com/IQVO/checkout/internal/application/errdesc"
 	"github.com/IQVO/checkout/internal/application/exchange"
 	"github.com/IQVO/checkout/internal/application/ports"
 	cs "github.com/IQVO/checkout/internal/domain/checkoutsession"
@@ -98,7 +99,7 @@ func (g *Gateway) IssueQuote(ctx context.Context, key string, req exchange.Quote
 func decode(payload []byte) (cs.PriceQuote, error) {
 	var r quoteResponse
 	if err := json.Unmarshal(payload, &r); err != nil {
-		return cs.PriceQuote{}, fmt.Errorf("%w: undecodable response: %w", ports.ErrPricingUnavailable, err)
+		return cs.PriceQuote{}, fmt.Errorf("%w: undecodable response: %s", ports.ErrPricingUnavailable, errdesc.JSON(err))
 	}
 	q := cs.PriceQuote{QuoteID: r.QuoteID, Currency: r.Currency, TaxMinor: r.TaxMinor, TotalMinor: r.TotalMinor, ExpiresAt: r.ExpiresAt.UTC()}
 	for _, l := range r.Lines {
