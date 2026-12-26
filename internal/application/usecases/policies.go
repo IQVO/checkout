@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	"github.com/IQVO/checkout/internal/domain/checkoutsession"
 )
 
@@ -26,7 +28,7 @@ func (d Deps) sweep(ctx context.Context, policy string, sessions []*checkoutsess
 			handled++
 		case superseded(err), isNotFound(err):
 		default:
-			d.warn(ctx, "a policy could not settle a session; the sweep goes on", "policy", policy, "sessionId", string(s.ID()), "error", err)
+			d.warn(ctx, "a policy could not settle a session; the sweep goes on", "policy", policy, "sessionId", string(s.ID()), "error", errdesc.Safe(err))
 			d.metrics().PolicyStepFailed(ctx, policy)
 		}
 	}

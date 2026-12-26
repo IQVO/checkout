@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	"github.com/IQVO/checkout/internal/adapters/inbound/scheduler"
 	outboundkafka "github.com/IQVO/checkout/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/IQVO/checkout/internal/adapters/outbound/outbox"
@@ -33,13 +35,13 @@ func startOutboxRelay(store outboxrelay.Store, brokers []string, logger *slog.Lo
 		defer close(w.done)
 		defer func() {
 			if err := writer.Close(); err != nil {
-				logger.Error("kafka relay writer close failed", "error", err)
+				logger.Error("kafka relay writer close failed", "error", errdesc.Safe(err))
 			}
 		}()
 		logger.Info("outbox relay running", "interval", interval, "max_attempts", maxAttempts,
 			"events_topic", outboundkafka.EventsTopic, "analytics_topic", outboundkafka.AnalyticsTopic)
 		if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("outbox relay stopped", "error", err)
+			logger.Error("outbox relay stopped", "error", errdesc.Safe(err))
 		}
 	}()
 	return w, stop
@@ -95,7 +97,7 @@ func startSchedulers(d usecases.Deps, logger *slog.Logger) ([]*worker, func()) {
 			defer close(w.done)
 			logger.Info("scheduler running", "job", job.Name, "interval", job.Interval.String())
 			if err := job.Run(ctx); !errors.Is(err, context.Canceled) {
-				logger.Error("scheduler stopped", "job", job.Name, "error", err)
+				logger.Error("scheduler stopped", "job", job.Name, "error", errdesc.Safe(err))
 			}
 		}()
 	}

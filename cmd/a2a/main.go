@@ -41,6 +41,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IQVO/checkout/internal/application/errdesc"
+
 	inbounda2a "github.com/IQVO/checkout/internal/adapters/inbound/a2a"
 	"github.com/IQVO/checkout/internal/adapters/outbound/postgres"
 	"github.com/IQVO/checkout/internal/adapters/outbound/telemetry"
@@ -101,7 +103,7 @@ func loadBootConfig(env func(string) string) (bootConfig, error) {
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a agent exited with error", "error", err)
+		slog.Error("a2a agent exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }

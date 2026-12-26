@@ -79,6 +79,7 @@ var (
 		"/internal/bootretry",
 		"/internal/application/ports",
 		"/internal/application/usecases",
+		"/internal/application/errdesc",
 		"/internal/application/views",
 		"/internal/domain/",
 	}
